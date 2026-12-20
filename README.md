@@ -28,11 +28,20 @@ scripts/    Packaging de l'extension + bootstrap une-commande
 
 ## Identité
 
-Palette propre **teal-pétrole + corail** sur **canvas crème chaud** (dark mode pétrole profond),
-typo **Inter**. Mascotte : une tête de perroquet géométrique (corps crème, **bec corail**, jeton
-teal) — `extension/assets/perch-mark.svg` (icônes) et `extension/assets/perch-wordmark.svg`
-(perroquet sur son perchoir + mot-symbole). Thème **clair / sombre / système** réglable dans le
-popup.
+Direction artistique **mauve + orange sur fond sombre** (la DA du portfolio du propriétaire,
+partagée avec son autre extension) — **zéro vert/teal**. Tokens CSS : fond `--ink #18131f`,
+surfaces `--ink-raised/--ink-high`, marque `--mauve #69407b` / `--mauve-light #b999c7`, action/
+accent `--orange #d96542` / `--orange-hover #ed7752`, texte `--text/--text-soft/--muted`.
+
+Typo **embarquée localement** (la CSP MV3 bloque les polices distantes) dans `extension/fonts/`,
+déclarée en `@font-face` : **Bricolage Grotesque** (titres, `--font-display`), **DM Sans** (corps,
+`--font-sans`), **JetBrains Mono** (valeurs techniques, `--font-mono`).
+
+Mascotte : perroquet géométrique **corps mauve, bec orange**, sur pastille `--ink` —
+`extension/assets/perch-mark.svg` (source des icônes PNG 16/32/48/128) et
+`extension/assets/perch-wordmark.svg` (perroquet sur son perchoir + mot-symbole). Thème **sombre
+par défaut** ; un mode clair dérivé est disponible dans les réglages. Transitions douces (`--ease`,
+`prefers-reduced-motion` respecté).
 
 ## Le popup, module par module
 

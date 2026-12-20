@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Perch",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "Perch — un copilote de navigateur calme et soigné : transcription live de l'onglet, boîte à outils DevSecOps locale, et envoi de contexte vers Orca. 100% local.",
   "minimum_chrome_version": "116",
   "permissions": ["tabCapture", "offscreen", "activeTab", "storage", "scripting"],
