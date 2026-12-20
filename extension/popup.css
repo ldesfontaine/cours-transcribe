@@ -174,33 +174,6 @@ input:disabled, textarea:disabled { opacity: .55; }
 .seg:hover { color: var(--ink); }
 .seg[aria-selected="true"] { background: var(--surface); color: var(--teal); box-shadow: 0 1px 2px rgb(15 48 46 / 0.08); }
 
-/* ---- Checklist (Inspect) ---- */
-.checklist, .cookie-list { list-style: none; margin: 0; padding: 0; }
-.checklist li {
-  display: flex; align-items: center; gap: 9px; padding: 7px 0; border-bottom: 1px solid var(--line);
-  font-size: 12.5px;
-}
-.checklist li:last-child, .cookie-list li:last-child { border-bottom: 0; }
-.chk-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; }
-.chk-dot.pass { background: var(--ok); }
-.chk-dot.fail { background: var(--warn); }
-.chk-dot.info { background: var(--muted); }
-.chk-name { flex: 1; font-weight: 600; }
-.chk-val { color: var(--muted); font: 11px var(--mono); text-align: right; max-width: 55%; word-break: break-word; }
-.score-badge {
-  flex: none; min-width: 40px; padding: 6px 10px; border-radius: 999px; text-align: center;
-  background: var(--tint); color: var(--teal); font: 700 13px var(--mono);
-}
-.pill-muted { font: 500 11px var(--mono); color: var(--muted); text-transform: none; letter-spacing: 0; }
-
-/* ---- Cookies ---- */
-.cookie-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
-.cookie-name { font-weight: 600; font-size: 12.5px; word-break: break-all; }
-.cookie-flags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
-.flag { padding: 2px 7px; border-radius: 999px; font: 600 10px var(--mono); }
-.flag.on { background: rgb(47 143 107 / 0.16); color: var(--ok); }
-.flag.off { background: rgb(232 121 74 / 0.16); color: var(--coral); }
-
 /* ---- Send to Orca ---- */
 .context-preview { margin-top: 12px; padding: 11px 12px; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-btn); }
 .ctx-title { font-weight: 650; font-size: 13px; word-break: break-word; }
@@ -210,20 +183,6 @@ input:disabled, textarea:disabled { opacity: .55; }
 .btn.recipient { text-align: left; }
 .btn.recipient.sending { opacity: .7; }
 .row-link.compact { margin-top: 10px; padding: 9px 12px; font-size: 12px; color: var(--muted); }
-
-/* ---- Scan de secrets (Inspect) ---- */
-#secrets-card.has-secrets { border-color: var(--line-strong); }
-.secret-list { list-style: none; margin: 0 0 10px; padding: 0; }
-.secret-item { padding: 9px 0; border-bottom: 1px solid var(--line); }
-.secret-item:last-child { border-bottom: 0; }
-.secret-top { display: flex; align-items: center; gap: 8px; }
-.secret-type { font-weight: 650; font-size: 12.5px; }
-.sev { flex: none; padding: 2px 8px; border-radius: 999px; font: 700 9px var(--mono); text-transform: uppercase; letter-spacing: .04em; }
-.sev.high { background: rgb(232 121 74 / 0.18); color: var(--coral); }
-.sev.medium { background: rgb(224 160 70 / 0.18); color: #c47d1f; }
-.sev.low { background: rgb(108 129 126 / 0.16); color: var(--muted); }
-.secret-val { margin-top: 4px; font: 12px var(--mono); color: var(--ink); word-break: break-all; }
-.secret-src { margin-top: 2px; font: 10.5px var(--mono); color: var(--muted); word-break: break-all; }
 
 /* ---- Éditeur de destinataires Orca ---- */
 .recip-card { padding: 12px; }

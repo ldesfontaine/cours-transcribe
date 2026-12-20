@@ -7,14 +7,13 @@ veille sur ton onglet. Une seule extension MV3 (Brave/Chrome) + un petit serveur
 - **Transcribe** — capture l'audio de **l'onglet actif** (visio, réunions, vidéos) et le transcrit
   **en direct** ; un `.md` horodaté dans `~/cours-transcripts/`. Moteur unique **whisper.cpp
   large-v3-turbo** (ggml Q8_0), accéléré **GPU Vulkan**.
-- **Inspect** (DevSecOps, read-only) — la posture sécurité de la page : en-têtes (CSP, HSTS,
-  X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy), HTTPS / contenu
-  mixte, cookies (Secure / HttpOnly / SameSite), et un **scan de secrets** (clés/tokens qui
-  traînent dans le source) avec valeurs **masquées**.
 - **Toolbox** (hors-ligne) — utilitaires DevSecOps au clavier : base64, URL, décodeur JWT,
   hash SHA-256/SHA-1, UUID v4, timestamp Unix ↔ date, prettify/minify JSON, décodage HTML+URL.
 - **Send to Orca** — pousse le contexte de l'onglet (URL, titre, sélection) vers un agent Orca ;
   **destinataires configurables** (pour viser l'Orca du travail, une autre instance).
+
+> L'analyse de l'onglet actif (en-têtes de sécurité, cookies, scan de secrets) a été retirée de
+> Perch : elle vit désormais dans un outil dédié séparé.
 
 ```
 extension/  Extension MV3 (popup à modules, tabCapture + offscreen, assets/icônes Perch)
@@ -38,51 +37,17 @@ popup.
 ## Le popup, module par module
 
 Un **header** (mascotte + mot « Perch » + pastille santé serveur + bouton réglages rond) surmonte
-la **carte hero** du module actif ; une **barre d'onglets** en bas navigue entre les 4 modules.
+la **carte hero** du module actif ; une **barre d'onglets** en bas navigue entre les 3 modules.
 Certains modules ouvrent un détail avec **bouton retour** (liste des transcriptions, réglages).
 
 1. **Transcribe** — titre optionnel, **Démarrer / Arrêter**, chrono, transcription live, puis
    **Copier le Markdown**. « Transcriptions enregistrées » ouvre la liste (ouvrir / copier /
    supprimer). Inchangé fonctionnellement : streaming, onglet audible, `.md`.
-2. **Inspect** — **Analyser l'onglet actif** : score d'en-têtes présents (ex. `5/6`), carte
-   Transport (HTTPS, contenu mixte), carte En-têtes (pastille vert/corail par en-tête), carte
-   Cookies (flags Secure/HttpOnly/SameSite), carte **Scan de secrets** (type, sévérité, valeur
-   masquée, source + ligne) avec un bouton **« Scanner aussi le DOM vivant »**.
-3. **Toolbox** — un *segmented control* choisit l'outil, un autre le mode ; entrée → **Exécuter**
+2. **Toolbox** — un *segmented control* choisit l'outil, un autre le mode ; entrée → **Exécuter**
    → sortie copiable. Tout en local, rien n'est envoyé. Le registre d'outils est extensible (un
    simple tableau dans `popup.js`).
-4. **Send to Orca** — aperçu du contexte (titre, URL, sélection si dispo) puis un bouton par
+3. **Send to Orca** — aperçu du contexte (titre, URL, sélection si dispo) puis un bouton par
    destinataire **configurable** ; « Gérer les destinataires » ouvre l'éditeur.
-
-### Méthode retenue pour Inspect
-
-Les **en-têtes** et le **contenu mixte** sont récupérés par un **GET best-effort côté serveur
-local** (endpoint `GET /inspect?url=…`), pas par un `fetch` dans l'extension. Raison :
-l'extension reste au strict minimum de privilèges — **pas de host-permissions larges**, pas de
-contournement CORS. Les **cookies** sont lus côté extension via **`chrome.cookies`** (qui expose
-`HttpOnly`, contrairement à `document.cookie`), autorisé par `activeTab` + `cookies` sur l'onglet
-courant uniquement.
-
-### Scan de secrets
-
-Deux chemins, **100% local**, valeurs toujours **masquées** (court préfixe + longueur ; jamais le
-secret entier, rien n'est loggé) :
-
-- **Source (serveur)** — lancé automatiquement à l'analyse : le serveur local récupère le HTML +
-  les **scripts JS liés** (same-origin + quelques externes) et les scanne (`GET
-  /inspect/secrets?url=…`). Passer par le serveur garde l'extension à privilège minimal.
-- **DOM vivant (sur clic)** — bouton explicite : l'extension lit le **DOM rendu** via
-  `activeTab` + `scripting` (lecture seule, aucune modification) et l'envoie au serveur
-  (`POST /inspect/secrets/scan`) — utile pour les secrets **injectés à l'exécution**, absents du
-  HTML brut.
-
-Jeu de regex curé (type gitleaks/trufflehog), facilement extensible (`RULES` dans
-`server/cours_transcribe/secrets_scan.py`) : clés AWS (AKIA + `aws_secret`), clé Google (AIza),
-tokens GitHub (`ghp_/gho_/ghs_/github_pat_`), Slack (`xox…` + webhooks), Stripe (`sk_live/rk_live`
-+ test), **clés privées PEM**, JWT, jetons Bearer, `Authorization: Basic` en dur, Twilio,
-SendGrid, npm, Mailgun, et une règle **générique** (`api_key/secret/password/token = "…"`) filtrée
-par **entropie minimale** et anti-placeholder. Les **data: URI** (images inline) sont neutralisés
-pour éviter les faux positifs.
 
 ### Send to Orca — destinataires configurables
 
@@ -171,22 +136,18 @@ curl -s http://127.0.0.1:8765/health          # "vulkan_built": true, puis "gpu_
 journalctl --user -u cours-transcribe | grep -i vulkan   # "using Vulkan0 backend"
 ```
 
-## Sécurité (v1)
+## Sécurité
 
-- **Aucune capacité d'action/clic sur la page.** Inspect et Toolbox sont read-only / locaux ;
-  Send to Orca ne lit que titre, URL et (si demandé) la sélection. Les lectures de page qui
-  nécessitent une injection — **sélection** (Send to Orca) et **DOM vivant** (scan de secrets) —
-  passent par `chrome.scripting.executeScript` **déclenché par l'utilisateur** (activeTab), en
-  **lecture seule** (`getSelection()`, `outerHTML`), sans jamais modifier la page.
-- **Secrets jamais en clair** : les valeurs détectées sont masquées (préfixe + longueur) ; rien
-  n'est loggé ni renvoyé en entier.
+- **Aucune capacité d'action/clic sur la page.** Toolbox est local ; Send to Orca ne lit que
+  titre, URL et (si demandé) la **sélection**, via `chrome.scripting.executeScript` **déclenché par
+  l'utilisateur** (activeTab), en **lecture seule** (`getSelection()`), sans jamais modifier la page.
 - **Pas de `externally_connectable`** : aucune page web ne peut messager l'extension.
 - **CORS strict** `chrome-extension://`, serveur **127.0.0.1 uniquement**, anti DNS-rebinding,
   CSP MV3 par défaut. La commande `orca` est construite en **liste d'arguments** (jamais via un
   shell), `bot`/`env` validés contre une charte stricte.
-- **Moindre privilège, aucune nouvelle permission** depuis la v1 : `tabCapture`, `offscreen`,
-  `activeTab`, `storage`, `cookies` (Inspect), `scripting` (sélection + DOM vivant, read-only) ;
-  host-permissions limitées à `http://127.0.0.1:*/*`.
+- **Moindre privilège** : `tabCapture`, `offscreen`, `activeTab`, `storage`, `scripting`
+  (sélection, read-only) ; host-permissions limitées à `http://127.0.0.1:*/*`. La permission
+  `cookies` a été retirée avec le module Inspect.
 - Tout contenu de page est traité comme **donnée**, jamais comme instruction.
 
 ## Modèle
@@ -227,18 +188,12 @@ Le modèle est chargé paresseusement et **déchargé après inactivité** (`COU
 - **Transcribe (batch)** : `POST /transcribe?course=&prompt=` (corps = WebM/Opus) → `202 {job_id}`
 - `GET /jobs/{id}` → `queued|running|done|error`, `progress`, `transcript`, `md_path`, `markdown`
 - `GET /outputs`, `GET /outputs/{fichier}[/view]`, `DELETE /outputs/{fichier}`
-- **Inspect** :
-  - `GET /inspect?url=<url>` → `{scheme, final_url, status, headers, mixed_content, error}`
-  - `GET /inspect/secrets?url=<url>` → `{findings[], count, sources_scanned, truncated, error}`
-    (findings : `{type, severity, source, line, masked, length}`)
-  - `POST /inspect/secrets/scan` (JSON `{sources:[{label, text}]}`) → mêmes findings (scan du DOM vivant)
 - **Send to Orca** :
   - `GET /orca/recipients` → `{recipients:[{id, label, bot, env, type}]}`
   - `PUT /orca/recipients` (JSON `{recipients:[…]}`) → liste validée et persistée
   - `POST /orca/send` (JSON `{recipient:<id>, title, url, selection}`) → `{ok, detail}`
 
 Seules les origines `chrome-extension://` sont acceptées (CORS strict) ; écoute 127.0.0.1 uniquement.
-Les valeurs de secrets ne sortent **jamais** en clair (uniquement masquées).
 
 ## Tests
 
@@ -248,8 +203,7 @@ cd server && python3 -m unittest discover -s tests -t .   # (nécessite numpy, p
 for f in extension/*.js; do node --check "$f"; done
 ```
 
-Les tests couvrent le serveur (transcribe, streaming, outputs), **Inspect** en-têtes
-(`test_inspect.py`), le **scan de secrets** (`test_secrets.py`) et **Send to Orca** + config des
+Les tests couvrent le serveur (transcribe, streaming, outputs) et **Send to Orca** + config des
 destinataires mockés (`test_orca.py`).
 
 ## Mise à jour

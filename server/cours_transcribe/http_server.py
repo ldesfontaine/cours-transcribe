@@ -9,14 +9,11 @@ from .config import MODEL_LABEL
 from .engine import vulkan_built
 from .orca_send import RecipientStore, send_to_orca
 from .outputs import InvalidFilename, list_outputs, resolve_output
-from .posture import fetch_posture
-from .secrets_scan import fetch_and_scan, scan_sources
 from .viewer import render_page
 
 EXTENSION_ORIGIN_PREFIX = "chrome-extension://"
 CHUNK = 1024 * 1024
 MAX_JSON_BYTES = 64 * 1024        # corps JSON courts (Send to Orca, config destinataires)
-MAX_SCAN_BYTES = 12 * 1024 * 1024  # corps du scan DOM vivant (HTML rendu, plus volumineux)
 
 
 def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None, recipient_store=None):
@@ -117,10 +114,6 @@ def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None, re
                 return self._send_json(200, list_outputs(settings.output_dir, self._base_url()))
             if path.startswith("/outputs/"):
                 return self._serve_output(path[len("/outputs/"):])
-            if path == "/inspect":
-                return self._inspect(parse_qs(urlparse(self.path).query))
-            if path == "/inspect/secrets":
-                return self._inspect_secrets(parse_qs(urlparse(self.path).query))
             if path == "/orca/recipients":
                 return self._send_json(200, {"recipients": recipients.list()})
             if path.startswith("/jobs/"):
@@ -159,8 +152,6 @@ def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None, re
                 return self._stream_stop(query)
             if url.path == "/orca/send":
                 return self._orca_send()
-            if url.path == "/inspect/secrets/scan":
-                return self._inspect_secrets_scan()
             self._send_json(404, {"error": "route inconnue"})
 
         def do_PUT(self):
@@ -169,29 +160,6 @@ def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None, re
             if urlparse(self.path).path == "/orca/recipients":
                 return self._put_recipients()
             self._send_json(404, {"error": "route inconnue"})
-
-        # -- Inspect (posture sécurité + scan de secrets, read-only) --
-        def _inspect(self, query):
-            target = query.get("url", [""])[0]
-            if not target:
-                return self._send_json(400, {"error": "paramètre url requis"})
-            self._send_json(200, fetch_posture(target))
-
-        def _inspect_secrets(self, query):
-            target = query.get("url", [""])[0]
-            if not target:
-                return self._send_json(400, {"error": "paramètre url requis"})
-            self._send_json(200, fetch_and_scan(target))
-
-        def _inspect_secrets_scan(self):
-            # Scan de sources déjà collectées (DOM vivant lu par l'extension) : corps plus large.
-            payload = self._read_json(MAX_SCAN_BYTES)
-            if payload is None:
-                return
-            sources = payload.get("sources") if isinstance(payload, dict) else None
-            if not isinstance(sources, list):
-                return self._send_json(400, {"error": "champ sources (liste) attendu"})
-            self._send_json(200, scan_sources(sources))
 
         # -- Send to Orca + config des destinataires ------------------
         def _read_json(self, max_bytes=MAX_JSON_BYTES):

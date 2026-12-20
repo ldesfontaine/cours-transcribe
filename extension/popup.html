@@ -54,42 +54,6 @@
       </button>
     </section>
 
-    <!-- ===================== INSPECT ===================== -->
-    <section class="view" data-view="inspect" hidden>
-      <div class="card hero">
-        <div class="hero-head">
-          <div>
-            <h2 class="hero-title">Posture de la page</h2>
-            <p class="hero-sub" id="inspect-url">—</p>
-          </div>
-          <span class="score-badge" id="inspect-score">—</span>
-        </div>
-        <button id="inspect-run" class="btn primary">Analyser l'onglet actif</button>
-        <p id="inspect-status" class="status"></p>
-      </div>
-
-      <div id="inspect-results" hidden>
-        <div class="card">
-          <h3 class="card-title">Transport</h3>
-          <ul id="inspect-transport" class="checklist"></ul>
-        </div>
-        <div class="card">
-          <h3 class="card-title">En-têtes de sécurité</h3>
-          <ul id="inspect-headers" class="checklist"></ul>
-        </div>
-        <div class="card">
-          <h3 class="card-title">Cookies <span id="cookie-count" class="pill-muted"></span></h3>
-          <ul id="inspect-cookies" class="cookie-list"></ul>
-        </div>
-        <div class="card" id="secrets-card">
-          <h3 class="card-title">Scan de secrets <span id="secrets-count" class="pill-muted"></span></h3>
-          <ul id="secrets-list" class="secret-list"></ul>
-          <button id="secrets-live" class="btn ghost">Scanner aussi le DOM vivant</button>
-          <p id="secrets-status" class="status"></p>
-        </div>
-      </div>
-    </section>
-
     <!-- ===================== TOOLBOX ===================== -->
     <section class="view" data-view="toolbox" hidden>
       <div class="card hero">
@@ -199,10 +163,6 @@
     <button class="tab" data-nav="transcribe" aria-selected="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4"/></svg>
       <span>Transcribe</span>
-    </button>
-    <button class="tab" data-nav="inspect">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-      <span>Inspect</span>
     </button>
     <button class="tab" data-nav="toolbox">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.1-2.1z"/></svg>
