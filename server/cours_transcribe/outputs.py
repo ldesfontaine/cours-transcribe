@@ -17,8 +17,9 @@ def resolve_output(output_dir: Path, filename: str) -> Path:
     if not SAFE_NAME.match(filename) or filename.startswith(".") or ".." in filename:
         raise InvalidFilename(filename)
     base = output_dir.resolve()
-    path = (base / filename).resolve()
-    if path.parent != base or not path.is_file():
+    candidate = base / filename
+    path = candidate.resolve()
+    if candidate.is_symlink() or path.parent != base or not path.is_file():
         raise InvalidFilename(filename)
     return path
 

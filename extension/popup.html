@@ -20,14 +20,20 @@
     <label>Titre / Session (optionnel)
       <input id="course" type="text" placeholder="reunion-equipe" autocomplete="off">
     </label>
-    <div class="row">
-      <label>Modèle
-        <select id="model"><option value="parakeet-tdt-0.6b-v3">Parakeet v3 (défaut)</option><option value="small">whisper small</option><option value="medium">whisper medium</option><option value="large-v3-turbo">whisper large-v3-turbo</option></select>
-      </label>
-      <label>Port
+    <label>Modèle
+        <select id="model">
+          <option value="parakeet-tdt-0.6b-v3">Parakeet v3 — Rapide &amp; précis (Recommandé)</option>
+          <option value="large-v3-turbo">Whisper large-v3-turbo — Très précis (plus lent)</option>
+          <option value="medium">Whisper medium — Équilibré</option>
+          <option value="small">Whisper small — Léger</option>
+        </select>
+    </label>
+    <details>
+      <summary>Avancé</summary>
+      <label>Port du serveur local
         <input id="port" type="number" min="1" max="65535" value="8765">
       </label>
-    </div>
+    </details>
   </section>
 
   <div id="timer" hidden>00:00:00</div>

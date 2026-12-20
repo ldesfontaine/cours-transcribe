@@ -109,6 +109,50 @@ class OutputsTests(unittest.TestCase):
         self.assertEqual(self.get("/outputs", {"Origin": "https://evil.example"})[0], 403)
         self.assertEqual(self.get("/outputs/b.md", {"Host": "evil.example"})[0], 403)
 
+    def delete(self, path, headers=None):
+        req = urllib.request.Request(self.base + path, method="DELETE", headers=headers or {})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_delete_ok_then_404(self):
+        self.assertEqual(self.delete("/outputs/a.md", EXT), (200, {"deleted": "a.md"}))
+        self.assertFalse((self.out / "a.md").exists())
+        self.assertEqual(self.delete("/outputs/a.md", EXT)[0], 404)
+        self.assertNotIn("a.md", self.get("/outputs")[1])
+
+    def test_delete_rejects_traversal_and_bad_names(self):
+        for path in ("/outputs/..%2Fsecret.md", "/outputs/../secret.md", "/outputs/a.txt",
+                     "/outputs/.hidden.md", "/outputs/b.md/view", "/outputs"):
+            self.assertEqual(self.delete(path, EXT)[0], 404, path)
+        self.assertTrue((Path(self.tmp.name) / "secret.md").exists())
+        self.assertTrue((self.out / "b.md").exists())
+
+    def test_delete_rejects_symlink(self):
+        target = Path(self.tmp.name) / "secret.md"
+        (self.out / "link.md").symlink_to(target)
+        (self.out / "inner.md").symlink_to(self.out / "b.md")
+        self.assertEqual(self.delete("/outputs/link.md", EXT)[0], 404)
+        self.assertEqual(self.delete("/outputs/inner.md", EXT)[0], 404)
+        self.assertTrue(target.exists() and (self.out / "b.md").exists())
+
+    def test_delete_rejects_foreign_origin_and_host(self):
+        self.assertEqual(self.delete("/outputs/a.md", {"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.delete("/outputs/a.md", {"Host": "evil.example"})[0], 403)
+        self.assertTrue((self.out / "a.md").exists())
+
+    def test_preflight_allows_delete_for_extension_only(self):
+        req = urllib.request.Request(self.base + "/outputs/a.md", method="OPTIONS", headers=EXT)
+        with urllib.request.urlopen(req) as r:
+            self.assertEqual(r.status, 204)
+            self.assertIn("DELETE", r.headers["Access-Control-Allow-Methods"])
+        bad = urllib.request.Request(self.base + "/outputs/a.md", method="OPTIONS", headers={"Origin": "https://evil.example"})
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(bad)
+        self.assertEqual(ctx.exception.code, 403)
+
     def test_empty_or_missing_dir(self):
         self.assertEqual(list_outputs(self.out / "absent", ""), [])
 

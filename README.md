@@ -37,7 +37,7 @@ Le service, le venv et le dossier de sortie gardent les mêmes noms ; le script 
 2. (Optionnel) titre/session et modèle (NVIDIA Parakeet v3 par défaut ; faster-whisper `small`, `medium`, `large-v3-turbo`), puis **Start** (badge `REC`).
 3. **Stop** : l'audio part au serveur, la progression s'affiche (on peut fermer le popup, il reprend à la réouverture).
 4. Le chemin du `.md` s'affiche, avec un bouton **Copier le Markdown**.
-5. Onglet **Outputs** : liste des transcriptions, **Open** (vue HTML sombre), copie du chemin ou du Markdown.
+5. Onglet **Outputs** : liste des transcriptions, **Open** (vue HTML sombre), copie du chemin ou du Markdown, suppression avec confirmation.
 
 ## Configuration du serveur (variables d'environnement)
 
@@ -63,6 +63,7 @@ Le premier usage de chaque modèle le télécharge.
 - `POST /transcribe?course=&model=&prompt=` (corps = audio WebM/Opus) → `202 {job_id}`
 - `GET /outputs` → liste des `.md` du dossier de sortie, du plus récent au plus ancien
 - `GET /outputs/{fichier}` → Markdown brut ; `GET /outputs/{fichier}/view` → page HTML sombre (boutons de copie)
+- `DELETE /outputs/{fichier}` → supprime la transcription (`{"deleted": …}`, 404 si absente)
 - `GET /jobs/{id}` → `queued|running|done|error`, `progress`, `md_path`, `markdown`
 
 Seules les origines `chrome-extension://` sont acceptées (CORS strict).

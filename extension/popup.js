@@ -158,8 +158,34 @@ function outputRow(item) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     await copyText(await response.text(), "Markdown");
   });
-  li.append(actions);
+  li.append(actions, deleteControls(item, li));
   return li;
+}
+
+// Suppression en deux temps : « Supprimer » -> « Confirmer ? » + « Annuler », sans window.confirm.
+function deleteControls(item, li) {
+  const box = document.createElement("div");
+  box.className = "o-delete";
+  const make = (text, className, onClick) => {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.className = className;
+    b.onclick = () => run(onClick);
+    return b;
+  };
+  const showIdle = () => box.replaceChildren(make("Supprimer", "quiet", async () => showConfirm()));
+  const showConfirm = () =>
+    box.replaceChildren(
+      make("Confirmer ?", "danger", async () => {
+        const response = await fetch(`${serverUrl()}/outputs/${encodeURIComponent(item.filename)}`, { method: "DELETE" });
+        if (!response.ok && response.status !== 404) throw new Error(`HTTP ${response.status}`);
+        li.remove();
+        $("outputs-status").textContent = $("outputs-list").children.length ? "Transcription supprimée." : "Aucune transcription.";
+      }),
+      make("Annuler", "quiet", async () => showIdle()),
+    );
+  showIdle();
+  return box;
 }
 
 async function loadOutputs() {

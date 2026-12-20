@@ -86,7 +86,7 @@ def make_handler(jobs, settings):
                 return
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", ""))
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -109,6 +109,19 @@ def make_handler(jobs, settings):
                     return self._send_json(404, {"error": "job inconnu"})
                 return self._send_json(200, job.to_dict())
             self._send_json(404, {"error": "route inconnue"})
+
+        def do_DELETE(self):
+            if not self._guard():
+                return
+            path = urlparse(self.path).path
+            if not path.startswith("/outputs/"):
+                return self._send_json(404, {"error": "route inconnue"})
+            name = unquote(path[len("/outputs/"):])
+            try:
+                resolve_output(settings.output_dir, name).unlink()
+            except (InvalidFilename, FileNotFoundError):
+                return self._send_json(404, {"error": "fichier introuvable"})
+            self._send_json(200, {"deleted": name})
 
         def do_POST(self):
             if not self._guard():
