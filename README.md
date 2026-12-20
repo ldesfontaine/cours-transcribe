@@ -9,6 +9,83 @@ Résultat : un `.md` horodaté dans `~/cours-transcripts/`. L'audio de l'onglet 
 extension/  Extension MV3 (tabCapture + offscreen document + popup)
 server/     Serveur HTTP local 127.0.0.1:8765 (stdlib Python + whisper.cpp via pywhispercpp)
 deploy/     Service systemd --user + script d'installation
+scripts/    Packaging de l'extension + bootstrap une-commande
+```
+
+## Quickstart (sans sudo, CPU)
+
+Chemin minimal pour n'importe qui — Linux avec systemd utilisateur, aucun `sudo` :
+
+```bash
+git clone https://github.com/ldesfontaine/cours-transcribe.git
+cd cours-transcribe
+./deploy/install.sh            # détecte les prérequis, installe en espace utilisateur
+curl http://127.0.0.1:8765/health
+```
+
+`install.sh` vérifie les prérequis (`ffmpeg`, `python3` + `venv`, systemd) et, s'il en manque,
+affiche la commande d'install exacte. Il détecte tout seul si le GPU Vulkan est disponible :
+sinon il installe la version **CPU** (zéro `sudo`) et, à la fin, affiche la ligne exacte pour
+passer au GPU plus tard. Le résumé final rappelle le mode retenu et les 3 étapes pour charger
+l'extension.
+
+Si `ffmpeg` manque (seul prérequis système courant) :
+
+```bash
+sudo apt install ffmpeg
+```
+
+### Charger l'extension (non empaquetée)
+
+1. Ouvrir `brave://extensions` (ou `chrome://extensions`).
+2. Activer le **Mode développeur** (coin supérieur droit).
+3. **Charger l'extension non empaquetée** → choisir le dossier `extension/` du dépôt.
+
+### Partager l'extension (zip)
+
+Pour donner l'extension à quelqu'un d'autre :
+
+```bash
+./scripts/package-extension.sh        # ou : make package
+```
+
+produit `dist/tab-transcribe-extension-v<version>.zip`. Le destinataire le dézippe puis suit
+les 3 étapes « Charger l'extension non empaquetée » ci-dessus sur le dossier obtenu.
+_(Pas de publication sur le Chrome Web Store : décision du propriétaire, hors scope.)_
+
+### Bootstrap (une commande)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ldesfontaine/cours-transcribe/main/scripts/bootstrap.sh | bash
+```
+
+clone (ou met à jour) le dépôt dans `~/cours-transcribe` puis lance `install.sh`.
+
+## Pour la vitesse GPU (Vulkan)
+
+Le CPU suffit pour démarrer ; pour la vitesse, un GPU/iGPU **Vulkan** (AMD/Intel/NVIDIA) accélère
+nettement la transcription. Il faut le compilateur de shaders `glslc` et les en-têtes Vulkan —
+sur Debian/Parrot :
+
+```bash
+sudo apt install libvulkan-dev glslc git
+COURS_VULKAN=1 ./deploy/install.sh     # (re)compile pywhispercpp avec le backend Vulkan
+```
+
+Une fois ces paquets présents, `./deploy/install.sh` **détecte** Vulkan et build GPU
+automatiquement, sans avoir à poser `COURS_VULKAN=1`. Pour forcer le CPU :
+`COURS_VULKAN=0 ./deploy/install.sh`.
+
+La compilation Vulkan est **entièrement en espace utilisateur** : `install.sh` récupère les
+en-têtes SPIRV-Headers dans `~/.local/share/cours-transcribe/vulkan-build/` et recolle les
+RUNPATH, sans rien installer au niveau système au-delà des deux paquets ci-dessus. Si le GPU ou
+la compilation échoue, il **retombe proprement sur le CPU** (wheel précompilé).
+
+Confirmer que le GPU est utilisé :
+
+```bash
+curl -s http://127.0.0.1:8765/health          # "vulkan_built": true, puis "gpu_device" après une transcription
+journalctl --user -u cours-transcribe | grep -i vulkan   # "using Vulkan0 backend"
 ```
 
 ## Fonctionnement en direct
@@ -17,35 +94,6 @@ L'extension capture l'audio de l'onglet, le **rééchantillonne en PCM 16 kHz mo
 par petits morceaux (~1 s) pendant l'enregistrement (`offscreen.js` via Web Audio). Le serveur transcrit
 par **fenêtres glissantes** : les segments stabilisés sont « validés » et affichés, les derniers restent
 provisoires et sont réaffinés. Au **Stop**, un dernier passage valide tout et écrit le `.md`.
-
-## Installation (Linux + systemd)
-
-Prérequis de base : `ffmpeg`, `python3` (avec `venv`), systemd utilisateur, `git`.
-
-Prérequis GPU **Vulkan** (recommandé) : un GPU/iGPU Vulkan (AMD/Intel/NVIDIA), le compilateur de shaders
-`glslc` et les en-têtes Vulkan — sur Debian/Parrot :
-
-```bash
-sudo apt install libvulkan-dev glslc
-```
-
-Puis :
-
-```bash
-git clone https://github.com/ldesfontaine/cours-transcribe.git
-cd cours-transcribe
-./deploy/install.sh            # compile pywhispercpp avec le backend Vulkan (GPU) par défaut
-curl http://127.0.0.1:8765/health
-```
-
-`install.sh` compile `pywhispercpp` (whisper.cpp) avec Vulkan **entièrement en espace utilisateur** : il
-récupère les en-têtes SPIRV-Headers dans `~/.local/share/cours-transcribe/vulkan-build/` et recolle les
-RUNPATH, sans rien installer au niveau système au-delà des deux paquets ci-dessus. Si le GPU ou la
-compilation échoue, il **retombe proprement sur le CPU** (wheel précompilé).
-
-Pour forcer le mode CPU : `COURS_VULKAN=0 ./deploy/install.sh`.
-
-Extension : `brave://extensions` (ou `chrome://extensions`) → *Mode développeur* → *Charger l'extension non empaquetée* → dossier `extension/`.
 
 ## Mise à jour
 
@@ -95,7 +143,7 @@ pour ne pas occuper la RAM/VRAM pour rien.
 | `WHISPER_CPP_MODEL` | vide | Chemin d'un fichier ggml `.bin` à utiliser |
 | `WHISPER_CPP_REF` | `large-v3-turbo-q8_0` | Nom ggml-org à télécharger si aucun fichier local |
 | `COURS_IDLE_UNLOAD` | `300` | Décharge le modèle après N s d'inactivité (`0` = jamais) |
-| `COURS_VULKAN` | `1` (à l'install) | `0` : installe le wheel CPU au lieu de compiler Vulkan |
+| `COURS_VULKAN` | auto (à l'install) | `1` force le build GPU, `0` force le wheel CPU ; non défini = auto-détection |
 
 Pour les modifier : `systemctl --user edit cours-transcribe` puis `systemctl --user restart cours-transcribe`.
 
@@ -113,16 +161,10 @@ Pour les modifier : `systemctl --user edit cours-transcribe` puis `systemctl --u
 
 Seules les origines `chrome-extension://` sont acceptées (CORS strict) ; écoute 127.0.0.1 uniquement.
 
-## Confirmer que le GPU est utilisé
-
-```bash
-curl -s http://127.0.0.1:8765/health          # "vulkan_built": true, puis "gpu_device" après une transcription
-journalctl --user -u cours-transcribe | grep -i vulkan   # "using Vulkan0 backend"
-```
-
 ## Tests
 
 ```bash
+make test                      # équivaut aux deux commandes ci-dessous
 cd server && python3 -m unittest discover -s tests -t .
 for f in extension/*.js; do node --check "$f"; done
 ```
