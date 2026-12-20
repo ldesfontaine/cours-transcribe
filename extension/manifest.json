@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Cours Transcribe",
   "version": "1.0.0",
-  "description": "Capture l'audio de l'onglet actif et le transcrit avec un serveur faster-whisper local.",
+  "description": "Capture l'audio de l'onglet actif et le transcrit en direct avec un serveur local (whisper.cpp / Parakeet / faster-whisper).",
   "minimum_chrome_version": "116",
   "permissions": ["tabCapture", "offscreen", "activeTab", "storage"],
   "host_permissions": ["http://127.0.0.1:*/*"],

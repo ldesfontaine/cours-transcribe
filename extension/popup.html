@@ -23,9 +23,9 @@
     <label>Modèle
         <select id="model">
           <option value="parakeet-tdt-0.6b-v3">Parakeet v3 — Rapide &amp; précis (Recommandé)</option>
-          <option value="large-v3-turbo">Whisper large-v3-turbo — Très précis (plus lent)</option>
-          <option value="medium">Whisper medium — Équilibré</option>
-          <option value="small">Whisper small — Léger</option>
+          <option value="large-v3-turbo">whisper.cpp large-v3-turbo — Très précis</option>
+          <option value="medium">faster-whisper medium — Équilibré</option>
+          <option value="small">faster-whisper small — Léger</option>
         </select>
     </label>
     <details>
@@ -42,6 +42,9 @@
 
   <p id="status"></p>
   <progress id="progress" max="1" value="0" hidden></progress>
+  <div id="live" hidden>
+    <pre id="transcript" aria-live="polite"></pre>
+  </div>
   <div id="result" hidden>
     <code id="path"></code>
     <button id="copy">Copier le Markdown</button>

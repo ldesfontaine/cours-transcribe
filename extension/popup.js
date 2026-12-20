@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
-const POLL_MS = 2000;
+const POLL_MS = 1500;
+const ACTIVE_PHASES = ["recording", "finalizing", "transcribing"];
 let pollTimer = null;
 let clockTimer = null;
 let markdown = "";
@@ -50,10 +51,14 @@ async function pollJob(jobId) {
   clearTimeout(pollTimer);
   try {
     const job = await api(`/jobs/${jobId}`);
+    if (typeof job.transcript === "string" && job.transcript) {
+      $("live").hidden = false;
+      $("transcript").textContent = job.transcript;
+      $("transcript").scrollTop = $("transcript").scrollHeight;
+    }
     if (job.status === "done") {
       markdown = job.markdown;
       $("path").textContent = job.md_path;
-      $("progress").hidden = true;
       $("result").hidden = false;
       setStatus("Transcription terminée.");
       return send("reset");
@@ -62,9 +67,6 @@ async function pollJob(jobId) {
       await send("reset");
       return setStatus(`Erreur : ${job.error}`);
     }
-    $("progress").hidden = false;
-    $("progress").value = job.progress;
-    setStatus(job.status === "queued" ? "En attente…" : `Transcription… ${Math.round(job.progress * 100)} %`);
   } catch (err) {
     setStatus(`Serveur injoignable (${err.message}), nouvel essai…`);
   }
@@ -72,21 +74,21 @@ async function pollJob(jobId) {
 }
 
 function render(state) {
+  const active = ACTIVE_PHASES.includes(state.phase);
   const recording = state.phase === "recording";
-  $("start").hidden = recording;
+  $("start").hidden = active;
   $("stop").hidden = !recording;
   $("timer").hidden = !recording;
-  for (const id of ["course", "model", "port"]) $(id).disabled = recording;
-  $("start").disabled = state.phase === "uploading" || state.phase === "transcribing";
+  for (const id of ["course", "model", "port"]) $(id).disabled = active;
   if (recording) {
     runClock(state.startedAt);
-    setStatus("Enregistrement de l'onglet actif…");
+    setStatus("Enregistrement de l'onglet actif… (transcription en direct)");
   } else {
     clearInterval(clockTimer);
   }
-  if (state.phase === "uploading") setStatus("Envoi de l'audio au serveur…");
+  if (state.phase === "finalizing") setStatus("Finalisation de la transcription…");
   if (state.phase === "error") setStatus(`Erreur : ${state.error}`);
-  if (state.phase === "transcribing") {
+  if (active && state.jobId) {
     $("port").value = new URL(state.serverUrl).port;
     pollJob(state.jobId);
   }
@@ -103,6 +105,8 @@ async function run(action) {
 $("start").onclick = () =>
   run(async () => {
     $("result").hidden = true;
+    $("live").hidden = true;
+    $("transcript").textContent = "";
     await chrome.storage.local.set({ settings: { course: $("course").value, model: $("model").value, port: $("port").value } });
     await send("start", { serverUrl: serverUrl(), course: $("course").value.trim(), model: $("model").value });
   });
