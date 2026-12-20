@@ -3,9 +3,11 @@ import json
 import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from .config import AVAILABLE_MODELS, DEFAULT_MODEL
+from .outputs import InvalidFilename, list_outputs, resolve_output
+from .viewer import render_page
 
 EXTENSION_ORIGIN_PREFIX = "chrome-extension://"
 CHUNK = 1024 * 1024
@@ -23,11 +25,18 @@ def make_handler(jobs, settings):
             origin = self.headers.get("Origin")
             return origin is None or origin.startswith(EXTENSION_ORIGIN_PREFIX)
 
-        def _send_json(self, status, payload):
-            body = json.dumps(payload, ensure_ascii=False).encode()
+        def _host_allowed(self) -> bool:
+            # Anti DNS-rebinding : seul l'accès par l'adresse locale est servi.
+            port = self.server.server_address[1]
+            return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+        def _send(self, status, body: bytes, content_type: str, extra_headers=()):
             self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", content_type)
+            for name, value in extra_headers:
+                self.send_header(name, value)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
             origin = self.headers.get("Origin")
             if origin:
                 self.send_header("Access-Control-Allow-Origin", origin)
@@ -35,18 +44,48 @@ def make_handler(jobs, settings):
             self.end_headers()
             self.wfile.write(body)
 
+        def _send_json(self, status, payload):
+            body = json.dumps(payload, ensure_ascii=False).encode()
+            self._send(status, body, "application/json; charset=utf-8")
+
         def _guard(self) -> bool:
+            if not self._host_allowed():
+                self._send_json(403, {"error": "hôte non autorisé"})
+                return False
             if self._origin_allowed():
                 return True
             self._send_json(403, {"error": "origine non autorisée"})
             return False
 
+        def _base_url(self) -> str:
+            return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+        def _serve_output(self, rest: str):
+            name, _, action = unquote(rest).partition("/")
+            try:
+                path = resolve_output(settings.output_dir, name)
+            except InvalidFilename:
+                return self._send_json(404, {"error": "fichier introuvable"})
+            markdown = path.read_text(encoding="utf-8", errors="replace")
+            if action == "":
+                return self._send(200, markdown.encode(), "text/markdown; charset=utf-8")
+            if action != "view":
+                return self._send_json(404, {"error": "route inconnue"})
+            page, nonce = render_page(
+                markdown, filename=name, path=str(path),
+                raw_url=f"/outputs/{quote(name)}",
+            )
+            csp = (f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
+                   "connect-src 'self'; base-uri 'none'; form-action 'none'")
+            self._send(200, page.encode(), "text/html; charset=utf-8",
+                       [("Content-Security-Policy", csp), ("Cache-Control", "no-store")])
+
         # -- verbs ----------------------------------------------------
         def do_OPTIONS(self):
-            if not self._origin_allowed():
-                return self._send_json(403, {"error": "origine non autorisée"})
+            if not self._guard():
+                return
             self.send_response(204)
-            self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+            self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", ""))
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.send_header("Content-Length", "0")
@@ -60,6 +99,10 @@ def make_handler(jobs, settings):
                 return self._send_json(
                     200, {"status": "ok", "models": list(AVAILABLE_MODELS), "default_model": DEFAULT_MODEL}
                 )
+            if path == "/outputs":
+                return self._send_json(200, list_outputs(settings.output_dir, self._base_url()))
+            if path.startswith("/outputs/"):
+                return self._serve_output(path[len("/outputs/"):])
             if path.startswith("/jobs/"):
                 job = jobs.get(path[len("/jobs/"):])
                 if job is None:

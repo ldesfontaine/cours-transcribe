@@ -20,7 +20,7 @@ def format_timestamp(seconds: float) -> str:
     return f"{total // 3600:02d}:{total % 3600 // 60:02d}:{total % 60:02d}"
 
 
-def slugify(name: str, default: str = "cours") -> str:
+def slugify(name: str, default: str = "session") -> str:
     ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     slug = re.sub(r"[^a-zA-Z0-9]+", "-", ascii_name).strip("-").lower()
     return slug[:60] or default
@@ -40,12 +40,12 @@ def unique_path(directory: Path, filename: str) -> Path:
 
 
 def render_markdown(segments, *, started: datetime, course: str, model: str, duration: float) -> str:
-    course_label = course.strip() or "cours"
+    course_label = course.strip() or "session"
     lines = [
         "---",
         f"date: {started:%Y-%m-%d}",
         f'heure: "{started:%H:%M}"',
-        f"cours: {course_label}",
+        f"titre: {course_label}",
         f"modele: {model}",
         f'duree: "{format_timestamp(duration)}"',
         "---",

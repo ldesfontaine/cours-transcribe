@@ -7,11 +7,6 @@ PARAKEET_MODEL = "parakeet-tdt-0.6b-v3"
 WHISPER_MODELS = ("small", "medium", "large-v3-turbo")
 AVAILABLE_MODELS = (PARAKEET_MODEL, *WHISPER_MODELS)
 DEFAULT_MODEL = PARAKEET_MODEL
-DEFAULT_INITIAL_PROMPT = (
-    "Cours en français d'informatique : cloud, réseau, sécurité et gestion de projet. "
-    "Vocabulaire : nftables, VXLAN, conntrack, VLAN, WireGuard, Docker, Kubernetes, "
-    "Proxmox, Traefik, CI/CD, Terraform, Ansible, Zero Trust, OWASP, DevSecOps, PESTEL."
-)
 
 
 @dataclass(frozen=True)
@@ -21,7 +16,7 @@ class Settings:
     threads: int = 6
     output_dir: Path = Path.home() / "cours-transcripts"
     keep_audio: bool = False
-    initial_prompt: str = DEFAULT_INITIAL_PROMPT
+    initial_prompt: str = ""
     max_upload_bytes: int = 2 * 1024**3
 
     @classmethod

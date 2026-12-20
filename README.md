@@ -1,6 +1,6 @@
 # cours-transcribe
 
-Capture l'audio de **l'onglet actif** de Brave (visio, cours en ligne) en un clic et le transcrit
+Capture l'audio de **l'onglet actif** de Brave (visio, cours, réunions) en un clic et le transcrit
 **localement** (NVIDIA Parakeet ou faster-whisper). Résultat : un `.md` horodaté dans `~/cours-transcripts/`.
 L'audio de l'onglet reste audible dans le casque pendant l'enregistrement.
 
@@ -23,12 +23,21 @@ curl http://127.0.0.1:8765/health
 
 Extension : `brave://extensions` → activer le *Mode développeur* → *Charger l'extension non empaquetée* → dossier `extension/`.
 
+## Mise à jour
+
+```bash
+cd ~/cours-transcribe && git pull && ./deploy/install.sh
+```
+
+Le service, le venv et le dossier de sortie gardent les mêmes noms ; le script recopie le code et redémarre le service.
+
 ## Utilisation
 
-1. Ouvrir l'onglet du cours, cliquer sur l'icône de l'extension.
-2. (Optionnel) nom du cours et modèle (NVIDIA Parakeet v3 par défaut ; faster-whisper `small`, `medium`, `large-v3-turbo`), puis **Start** (badge `REC`).
+1. Ouvrir l'onglet à capturer, cliquer sur l'icône de l'extension.
+2. (Optionnel) titre/session et modèle (NVIDIA Parakeet v3 par défaut ; faster-whisper `small`, `medium`, `large-v3-turbo`), puis **Start** (badge `REC`).
 3. **Stop** : l'audio part au serveur, la progression s'affiche (on peut fermer le popup, il reprend à la réouverture).
 4. Le chemin du `.md` s'affiche, avec un bouton **Copier le Markdown**.
+5. Onglet **Outputs** : liste des transcriptions, **Open** (vue HTML sombre), copie du chemin ou du Markdown.
 
 ## Configuration du serveur (variables d'environnement)
 
@@ -38,7 +47,7 @@ Extension : `brave://extensions` → activer le *Mode développeur* → *Charger
 | `WHISPER_THREADS` | `6` | Threads CPU de faster-whisper |
 | `COURS_OUTPUT_DIR` | `~/cours-transcripts` | Dossier de sortie |
 | `COURS_KEEP_AUDIO` | `0` | `1` : garde le `.webm` à côté du `.md` |
-| `WHISPER_INITIAL_PROMPT` | vocabulaire IT/cloud/sécu | Prompt initial, faster-whisper uniquement (aussi par requête : `POST /transcribe?prompt=...`) |
+| `WHISPER_INITIAL_PROMPT` | vide | Prompt initial, faster-whisper uniquement (aussi par requête : `POST /transcribe?prompt=...`) |
 
 Pour les modifier : `systemctl --user edit cours-transcribe` puis `systemctl --user restart cours-transcribe`.
 Le premier usage de chaque modèle le télécharge.
@@ -52,6 +61,8 @@ Le premier usage de chaque modèle le télécharge.
 
 - `GET /health` → statut, modèles autorisés
 - `POST /transcribe?course=&model=&prompt=` (corps = audio WebM/Opus) → `202 {job_id}`
+- `GET /outputs` → liste des `.md` du dossier de sortie, du plus récent au plus ancien
+- `GET /outputs/{fichier}` → Markdown brut ; `GET /outputs/{fichier}/view` → page HTML sombre (boutons de copie)
 - `GET /jobs/{id}` → `queued|running|done|error`, `progress`, `md_path`, `markdown`
 
 Seules les origines `chrome-extension://` sont acceptées (CORS strict).

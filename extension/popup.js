@@ -115,6 +115,68 @@ $("copy").onclick = () =>
     setStatus("Markdown copié.");
   });
 
+function showTab(name) {
+  for (const tab of ["capture", "outputs"]) {
+    $(`panel-${tab}`).hidden = tab !== name;
+    $(`tab-${tab}`).setAttribute("aria-selected", String(tab === name));
+  }
+  if (name === "outputs") loadOutputs();
+}
+
+function formatDate(iso) {
+  return new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+}
+
+async function copyText(text, label) {
+  await navigator.clipboard.writeText(text);
+  $("outputs-status").textContent = `${label} copié.`;
+}
+
+function outputRow(item) {
+  const li = document.createElement("li");
+  const add = (cls, text) => {
+    const div = document.createElement("div");
+    div.className = cls;
+    div.textContent = text;
+    li.append(div);
+  };
+  add("o-title", item.title);
+  add("o-meta", `${formatDate(item.modified_at)} · ${Math.ceil(item.size_bytes / 1024)} Ko`);
+  add("o-path", item.path);
+  const actions = document.createElement("div");
+  actions.className = "o-actions";
+  const button = (text, onClick) => {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.onclick = () => run(onClick);
+    actions.append(b);
+  };
+  button("Open", () => chrome.tabs.create({ url: `${serverUrl()}/outputs/${encodeURIComponent(item.filename)}/view` }));
+  button("Copier le chemin", () => copyText(item.path, "Chemin"));
+  button("Copier le Markdown", async () => {
+    const response = await fetch(`${serverUrl()}/outputs/${encodeURIComponent(item.filename)}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    await copyText(await response.text(), "Markdown");
+  });
+  li.append(actions);
+  return li;
+}
+
+async function loadOutputs() {
+  $("outputs-status").textContent = "";
+  $("outputs-list").replaceChildren();
+  try {
+    const items = await api("/outputs");
+    $("outputs-status").textContent = items.length ? "" : "Aucune transcription.";
+    $("outputs-list").append(...items.map(outputRow));
+  } catch (err) {
+    $("outputs-status").textContent = `Serveur injoignable (${err.message}).`;
+  }
+}
+
+$("tab-capture").onclick = () => showTab("capture");
+$("tab-outputs").onclick = () => showTab("outputs");
+
 chrome.storage.onChanged.addListener((changes) => changes.state && render(changes.state.newValue ?? { phase: "idle" }));
 
 (async function init() {

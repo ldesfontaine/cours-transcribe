@@ -10,9 +10,15 @@
     <span id="health" class="dot" title="Serveur local"></span>
   </header>
 
+  <nav role="tablist">
+    <button role="tab" id="tab-capture" aria-selected="true" aria-controls="panel-capture">Capture</button>
+    <button role="tab" id="tab-outputs" aria-selected="false" aria-controls="panel-outputs">Outputs</button>
+  </nav>
+
+  <div id="panel-capture" role="tabpanel">
   <section id="settings">
-    <label>Cours (optionnel)
-      <input id="course" type="text" placeholder="iaas-s4" autocomplete="off">
+    <label>Titre / Session (optionnel)
+      <input id="course" type="text" placeholder="reunion-equipe" autocomplete="off">
     </label>
     <div class="row">
       <label>Modèle
@@ -33,6 +39,12 @@
   <div id="result" hidden>
     <code id="path"></code>
     <button id="copy">Copier le Markdown</button>
+  </div>
+  </div>
+
+  <div id="panel-outputs" role="tabpanel" hidden>
+    <p id="outputs-status"></p>
+    <ul id="outputs-list"></ul>
   </div>
   <script src="popup.js"></script>
 </body>

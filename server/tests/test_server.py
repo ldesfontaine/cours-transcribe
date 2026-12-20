@@ -33,8 +33,8 @@ class FakeEngine:
 
 class MarkdownTests(unittest.TestCase):
     def test_filename_and_slug(self):
-        self.assertEqual(build_filename(datetime(2026, 1, 2, 9, 5), "IaaS S4 / Été"), "2026-01-02_09h05_iaas-s4-ete.md")
-        self.assertEqual(slugify(""), "cours")
+        self.assertEqual(build_filename(datetime(2026, 1, 2, 9, 5), "Réunion S4 / Été"), "2026-01-02_09h05_reunion-s4-ete.md")
+        self.assertEqual(slugify(""), "session")
 
     def test_unique_path(self):
         with tempfile.TemporaryDirectory() as d:
@@ -44,10 +44,10 @@ class MarkdownTests(unittest.TestCase):
     def test_render(self):
         md = render_markdown(
             [Segment(0, 5, " Bonjour "), Segment(10, 12, "tout"), Segment(70, 75, "Suite")],
-            started=datetime(2026, 1, 2, 9, 5), course="iaas-s4", model="small", duration=3725,
+            started=datetime(2026, 1, 2, 9, 5), course="reunion-equipe", model="small", duration=3725,
         )
         self.assertIn('duree: "01:02:05"', md)
-        self.assertIn("cours: iaas-s4", md)
+        self.assertIn("titre: reunion-equipe", md)
         self.assertIn("**[00:00:00]** Bonjour tout", md)
         self.assertIn("**[00:01:10]** Suite", md)
 
@@ -108,26 +108,26 @@ class ServerTests(unittest.TestCase):
         self.assertIn("POST", headers["Access-Control-Allow-Methods"])
 
     def test_transcribe_end_to_end_and_cleanup(self):
-        status, body, _ = self.call("/transcribe?course=iaas-s4&model=small", "POST", b"audio", EXT)
+        status, body, _ = self.call("/transcribe?course=reunion-equipe&model=small", "POST", b"audio", EXT)
         self.assertEqual(status, 202)
         job = self.wait_job(body["job_id"])
         self.assertEqual(job["status"], "done")
         self.assertEqual(job["duration"], 75.0)
         md = Path(job["md_path"])
-        self.assertTrue(md.name.endswith("_iaas-s4.md"))
+        self.assertTrue(md.name.endswith("_reunion-equipe.md"))
         self.assertEqual(md.read_text(encoding="utf-8"), job["markdown"])
         self.assertIn("Bonjour", job["markdown"])
         self.assertFalse(any(p.suffix == ".webm" for p in self.out.iterdir()))
         self.assertFalse(self.jobs.get(body["job_id"]).audio_path.exists())
 
-    def test_initial_prompt_default_and_override(self):
+    def test_initial_prompt_empty_by_default_and_overridable(self):
         engine = FakeEngine()
         self.stop()
         self.start(engine=engine)
         for query in ("", "?prompt=Mon+vocab"):
             _, body, _ = self.call("/transcribe" + query, "POST", b"a")
             self.wait_job(body["job_id"])
-        self.assertIn("nftables", engine.prompts[0])
+        self.assertEqual(engine.prompts[0], "")
         self.assertEqual(engine.prompts[1], "Mon vocab")
 
     def test_large_model_accepted(self):
