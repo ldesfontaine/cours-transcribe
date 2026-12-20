@@ -152,7 +152,7 @@ echo
 ok "Service démarré. Santé : curl http://127.0.0.1:8765/health"
 say "Le premier usage télécharge le modèle large-v3-turbo-q8_0 (ggml, ~874 Mo)."
 echo
-say "Charger l'extension dans le navigateur (3 étapes) :"
+say "Charger l'extension Perch dans le navigateur (3 étapes) :"
 say "  1. Ouvrir  brave://extensions  (ou  chrome://extensions )"
 say "  2. Activer le « Mode développeur » (coin supérieur droit)"
 say "  3. « Charger l'extension non empaquetée » → choisir le dossier :"

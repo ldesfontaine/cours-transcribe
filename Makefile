@@ -1,10 +1,10 @@
-# Tab Transcribe — raccourcis courants.
+# Perch — raccourcis courants.
 .PHONY: install package test test-server test-ext clean
 
 install:   ## Installe le serveur + service (auto GPU/CPU, zéro sudo par défaut)
 	./deploy/install.sh
 
-package:   ## Produit dist/tab-transcribe-extension-v<version>.zip
+package:   ## Produit dist/perch-extension-v<version>.zip
 	./scripts/package-extension.sh
 
 test: test-server test-ext  ## Lance tous les tests

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 140" role="img" aria-label="Perch">
+  <!-- Wordmark Perch : le jeton-perroquet posé sur un perchoir, + le mot « Perch ». -->
+  <defs>
+    <clipPath id="wm-coin"><circle cx="66" cy="60" r="52"/></clipPath>
+  </defs>
+  <!-- perchoir -->
+  <rect x="26" y="118" width="300" height="11" rx="5.5" fill="#e8794a"/>
+  <rect x="26" y="118" width="300" height="5" rx="2.5" fill="#f0875a"/>
+  <!-- pattes agrippant le perchoir -->
+  <path d="M54 110 l-4 10 M62 110 l0 11 M70 110 l4 10" stroke="#e8794a" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <!-- jeton-perroquet -->
+  <circle cx="66" cy="60" r="52" fill="#0f6e6a"/>
+  <g clip-path="url(#wm-coin)">
+    <circle cx="66" cy="60" r="52" fill="none" stroke="#0a3f3c" stroke-width="3" opacity="0.5"/>
+    <path d="M60 41 Q44 29 35 33 Q49 36 56 46 Z" fill="#f6f4ee"/>
+    <path d="M64 39 Q52 23 41 23 Q57 30 60 44 Z" fill="#f6f4ee"/>
+    <path d="M69 39 Q62 21 51 18 Q67 27 67 43 Z" fill="#f6f4ee" opacity="0.9"/>
+    <path d="M46 96 Q30 90 30 66 Q30 39 62 39 Q84 39 89 59 Q87 90 62 96 Q53 98 46 96 Z" fill="#f6f4ee"/>
+    <path d="M85 54 Q110 54 110 69 Q110 82 95 78 Q92 65 85 61 Z" fill="#e8794a"/>
+    <path d="M95 78 Q99 86 90 84 Q88 79 90 75 Z" fill="#d9633a"/>
+    <circle cx="65" cy="61" r="8" fill="#0f6e6a"/>
+    <circle cx="67" cy="58.5" r="2.5" fill="#f6f4ee"/>
+    <circle cx="50" cy="76" r="6" fill="#e8794a" opacity="0.26"/>
+  </g>
+  <!-- mot-symbole -->
+  <text x="150" y="86" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif" font-size="74" font-weight="720" letter-spacing="-3.2" fill="#0f6e6a">Perch</text>
+</svg>

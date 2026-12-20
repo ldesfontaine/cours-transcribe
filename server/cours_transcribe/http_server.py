@@ -7,14 +7,17 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from .config import MODEL_LABEL
 from .engine import vulkan_built
+from .orca_send import send_to_orca
 from .outputs import InvalidFilename, list_outputs, resolve_output
+from .posture import fetch_posture
 from .viewer import render_page
 
 EXTENSION_ORIGIN_PREFIX = "chrome-extension://"
 CHUNK = 1024 * 1024
+MAX_JSON_BYTES = 64 * 1024  # corps JSON (Send to Orca) : petit et borné
 
 
-def make_handler(jobs, settings, streams=None, engine=None):
+def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "cours-transcribe"
 
@@ -110,6 +113,8 @@ def make_handler(jobs, settings, streams=None, engine=None):
                 return self._send_json(200, list_outputs(settings.output_dir, self._base_url()))
             if path.startswith("/outputs/"):
                 return self._serve_output(path[len("/outputs/"):])
+            if path == "/inspect":
+                return self._inspect(parse_qs(urlparse(self.path).query))
             if path.startswith("/jobs/"):
                 job_id = path[len("/jobs/"):]
                 job = jobs.get(job_id) or (streams.get(job_id) if streams else None)
@@ -144,7 +149,42 @@ def make_handler(jobs, settings, streams=None, engine=None):
                 return self._stream_chunk(query)
             if url.path == "/stream/stop":
                 return self._stream_stop(query)
+            if url.path == "/orca/send":
+                return self._orca_send()
             self._send_json(404, {"error": "route inconnue"})
+
+        # -- Inspect (posture sécurité, read-only) --------------------
+        def _inspect(self, query):
+            target = query.get("url", [""])[0]
+            if not target:
+                return self._send_json(400, {"error": "paramètre url requis"})
+            self._send_json(200, fetch_posture(target))
+
+        # -- Send to Orca ---------------------------------------------
+        def _read_json(self):
+            """Corps JSON borné, ou None (réponse d'erreur déjà envoyée)."""
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                self._send_json(411, {"error": "Content-Length requis"})
+                return None
+            if length <= 0 or length > MAX_JSON_BYTES:
+                self._send_json(400, {"error": "corps JSON invalide"})
+                return None
+            try:
+                return json.loads(self._read_body(length).decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                self._send_json(400, {"error": "JSON invalide"})
+                return None
+
+        def _orca_send(self):
+            payload = self._read_json()
+            if payload is None:
+                return
+            if not isinstance(payload, dict):
+                return self._send_json(400, {"error": "objet JSON attendu"})
+            result = send_to_orca(payload, runner=orca_runner) if orca_runner else send_to_orca(payload)
+            self._send_json(200, result)
 
         def _read_length(self):
             """Longueur du corps validée, ou None (la réponse d'erreur est déjà envoyée)."""
@@ -224,7 +264,7 @@ def make_handler(jobs, settings, streams=None, engine=None):
     return Handler
 
 
-def create_server(jobs, settings, streams=None, engine=None) -> ThreadingHTTPServer:
+def create_server(jobs, settings, streams=None, engine=None, orca_runner=None) -> ThreadingHTTPServer:
     return ThreadingHTTPServer(
-        (settings.host, settings.port), make_handler(jobs, settings, streams, engine)
+        (settings.host, settings.port), make_handler(jobs, settings, streams, engine, orca_runner)
     )
