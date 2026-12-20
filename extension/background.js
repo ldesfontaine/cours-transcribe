@@ -23,18 +23,18 @@ async function ensureOffscreen() {
   });
 }
 
-async function start({ serverUrl, course, model, prompt }) {
+async function start({ serverUrl, course, prompt }) {
   if ((await getState()).phase === "recording") throw new Error("Enregistrement déjà en cours.");
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab) throw new Error("Aucun onglet actif.");
   const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
   await ensureOffscreen();
   const reply = await chrome.runtime.sendMessage({
-    target: "offscreen", type: "start", streamId, serverUrl, course, model, prompt,
+    target: "offscreen", type: "start", streamId, serverUrl, course, prompt,
   });
   if (reply?.error) throw new Error(reply.error);
   await setState({
-    phase: "recording", startedAt: Date.now(), serverUrl, course, model, jobId: reply.jobId,
+    phase: "recording", startedAt: Date.now(), serverUrl, course, jobId: reply.jobId,
   });
 }
 

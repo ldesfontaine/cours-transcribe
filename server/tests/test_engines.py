@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from unittest import mock
 
 from cours_transcribe import audio, config, engine
-from cours_transcribe.config import AVAILABLE_MODELS, DEFAULT_MODEL, PARAKEET_MODEL
 
 
 def write_wav(path, seconds=2, rate=16000):
@@ -21,9 +20,9 @@ def write_wav(path, seconds=2, rate=16000):
 
 
 class ConfigTests(unittest.TestCase):
-    def test_parakeet_is_default_and_whisper_kept(self):
-        self.assertEqual(DEFAULT_MODEL, PARAKEET_MODEL)
-        self.assertEqual(set(AVAILABLE_MODELS), {PARAKEET_MODEL, "small", "medium", "large-v3-turbo"})
+    def test_single_model_label(self):
+        self.assertIn("large-v3-turbo", config.MODEL_LABEL)
+        self.assertEqual(config.WHISPER_CPP_DEFAULT_REF, "large-v3-turbo-q8_0")
 
     def test_resolve_whisper_cpp_explicit_path_wins(self):
         self.assertEqual(
@@ -44,40 +43,6 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(
                     config.resolve_whisper_cpp_model({}), config.WHISPER_CPP_DEFAULT_REF
                 )
-
-
-class WhisperCppEngineTests(unittest.TestCase):
-    def test_transcribe_samples_converts_centiseconds(self):
-        class FakeCppModel:
-            def transcribe(self, audio, **kw):
-                self.kw = kw
-                return [SimpleNamespace(t0=0, t1=150, text="bonjour"),
-                        SimpleNamespace(t0=150, t1=320, text="le monde")]
-
-        fake_model = FakeCppModel()
-        fake_mod = types.ModuleType("pywhispercpp.model")
-        fake_mod.Model = lambda *a, **kw: fake_model
-        with mock.patch.dict(sys.modules, {
-            "pywhispercpp": types.ModuleType("pywhispercpp"),
-            "pywhispercpp.model": fake_mod,
-        }):
-            eng = engine.WhisperCppEngine("/m.bin", threads=4)
-            segs = eng.transcribe_samples([0.0] * 16000, "vocab")
-        self.assertEqual([(s.start, s.end, s.text) for s in segs],
-                         [(0.0, 1.5, "bonjour"), (1.5, 3.2, "le monde")])
-        self.assertEqual(fake_model.kw["language"], "fr")
-        self.assertEqual(fake_model.kw["initial_prompt"], "vocab")
-
-    def test_routing_sends_large_v3_turbo_to_whisper_cpp(self):
-        router = engine.RoutingEngine(2, "/m.bin")
-        router._parakeet = mock.Mock()
-        router._whisper = mock.Mock()
-        router._whisper_cpp = mock.Mock()
-        router.transcribe_samples("large-v3-turbo", [0.0], "p")
-        router.transcribe_samples(PARAKEET_MODEL, [0.0], "p")
-        router._whisper_cpp.transcribe_samples.assert_called_once_with([0.0], "p")
-        router._parakeet.transcribe_samples.assert_called_once_with([0.0], "p")
-        router._whisper.transcribe_samples.assert_not_called()
 
 
 class AudioTests(unittest.TestCase):
@@ -116,67 +81,81 @@ class AudioTests(unittest.TestCase):
         self.assertEqual([len(w[1]) for w in windows], [32000, 32000, 16000])
 
 
-class ParakeetEngineTests(unittest.TestCase):
-    def test_transcribe_offsets_segments_and_converts(self):
-        loaded = {}
+def _fake_pywhispercpp(fake_model, captured=None):
+    """Injecte un faux module pywhispercpp.model renvoyant `fake_model`."""
+    mod = types.ModuleType("pywhispercpp.model")
 
-        class FakeAsr:
-            def recognize(self, samples, sample_rate):
-                yield SimpleNamespace(start=1.0, end=2.0, text=f"w{len(samples)}")
+    def Model(*a, **kw):
+        if captured is not None:
+            captured.update(args=a, kwargs=kw)
+        return fake_model
 
-        fake_onnx = types.ModuleType("onnx_asr")
-        fake_model = mock.Mock()
-        fake_model.with_vad.return_value = FakeAsr()
-        fake_onnx.load_model = lambda name, **kw: loaded.update(name=name, **kw) or fake_model
-        fake_onnx.load_vad = lambda name: name
+    mod.Model = Model
+    return {"pywhispercpp": types.ModuleType("pywhispercpp"), "pywhispercpp.model": mod}
+
+
+class WhisperCppEngineTests(unittest.TestCase):
+    def test_transcribe_samples_converts_centiseconds_and_passes_prompt(self):
+        class FakeCppModel:
+            redirect_whispercpp_logs_to = None
+
+            def transcribe(self, audio_arr, **kw):
+                self.kw = kw
+                return [SimpleNamespace(t0=0, t1=150, text="bonjour"),
+                        SimpleNamespace(t0=150, t1=320, text="le monde")]
+
+        fake_model = FakeCppModel()
+        with mock.patch.dict(sys.modules, _fake_pywhispercpp(fake_model)):
+            eng = engine.WhisperCppEngine("/m.bin", threads=4, idle_unload_seconds=0)
+            segs = eng.transcribe_samples([0.0] * 16000, "vocab")
+        self.assertEqual([(s.start, s.end, s.text) for s in segs],
+                         [(0.0, 1.5, "bonjour"), (1.5, 3.2, "le monde")])
+        self.assertEqual(fake_model.kw["language"], "fr")
+        self.assertEqual(fake_model.kw["initial_prompt"], "vocab")
+
+    def test_batch_windows_offset_segments(self):
+        class FakeCppModel:
+            redirect_whispercpp_logs_to = None
+
+            def transcribe(self, audio_arr, **kw):
+                return [SimpleNamespace(t0=100, t1=200, text=f"w{len(audio_arr)}")]
 
         def fake_convert(src, dst):
             write_wav(dst, seconds=4)
 
         progress = []
         with tempfile.TemporaryDirectory() as d, \
-                mock.patch.dict(sys.modules, {"onnx_asr": fake_onnx}), \
+                mock.patch.dict(sys.modules, _fake_pywhispercpp(FakeCppModel())), \
                 mock.patch.object(engine, "convert_to_wav", fake_convert), \
                 mock.patch.object(engine, "iter_windows", lambda p, s: iter([(0.0, [0] * 3), (600.0, [0] * 5)])):
-            result = engine.ParakeetEngine().transcribe(
-                Path(d) / "in.webm", PARAKEET_MODEL, "ignoré", lambda *a: progress.append(a)
-            )
-        self.assertEqual(loaded, {"name": "nemo-parakeet-tdt-0.6b-v3", "quantization": "int8"})
+            eng = engine.WhisperCppEngine("/m.bin", threads=4, idle_unload_seconds=0)
+            result = eng.transcribe(Path(d) / "in.webm", "", lambda *a: progress.append(a))
         self.assertEqual([(s.start, s.text) for s in result.segments], [(1.0, "w3"), (601.0, "w5")])
         self.assertEqual(result.duration, 4.0)
         self.assertEqual(progress[-1], (602.0, 4.0))
 
+    def test_idle_unload_frees_model(self):
+        class FakeCppModel:
+            redirect_whispercpp_logs_to = None
 
-class WhisperEngineTests(unittest.TestCase):
-    def test_initial_prompt_and_params_passed(self):
-        calls = {}
+            def transcribe(self, audio_arr, **kw):
+                return []
 
-        class FakeModel:
-            def __init__(self, name, **kw):
-                calls["init"] = (name, kw)
+        with mock.patch.dict(sys.modules, _fake_pywhispercpp(FakeCppModel())):
+            eng = engine.WhisperCppEngine("/m.bin", threads=2, idle_unload_seconds=60)
+            eng.transcribe_samples([0.0] * 16, "")
+            self.assertIsNotNone(eng._model)
+            self.assertFalse(eng._unload_if_idle())      # récent : on garde
+            eng._last_used -= 120                          # simule l'inactivité
+            self.assertTrue(eng._unload_if_idle())        # déchargé
+            self.assertIsNone(eng._model)
 
-            def transcribe(self, path, **kw):
-                calls["transcribe"] = kw
-                return iter([SimpleNamespace(start=0, end=1, text="a")]), SimpleNamespace(duration=10)
-
-        fake_fw = types.ModuleType("faster_whisper")
-        fake_fw.WhisperModel = FakeModel
-        with mock.patch.dict(sys.modules, {"faster_whisper": fake_fw}):
-            result = engine.WhisperEngine(4).transcribe("x.webm", "small", "Vocab", lambda *a: None)
-        self.assertEqual(calls["init"], ("small", {"device": "cpu", "compute_type": "int8", "cpu_threads": 4}))
-        self.assertEqual(calls["transcribe"]["initial_prompt"], "Vocab")
-        self.assertEqual(calls["transcribe"]["language"], "fr")
-        self.assertEqual(result.duration, 10)
-
-
-class RoutingTests(unittest.TestCase):
-    def test_routes_by_model(self):
-        router = engine.RoutingEngine(2)
-        router._parakeet, router._whisper = mock.Mock(), mock.Mock()
-        router.transcribe("a", PARAKEET_MODEL, "p", None)
-        router.transcribe("a", "medium", "p", None)
-        router._parakeet.transcribe.assert_called_once()
-        router._whisper.transcribe.assert_called_once_with("a", "medium", "p", None)
+    def test_detect_device_parses_vulkan_and_cpu(self):
+        vk = "ggml_vulkan: 0 = AMD Radeon Graphics (RADV GFX1150) (radv) | uma: 1"
+        self.assertEqual(engine.WhisperCppEngine._detect_device(vk),
+                         "AMD Radeon Graphics (RADV GFX1150)")
+        self.assertEqual(engine.WhisperCppEngine._detect_device("whisper: no GPU found"), "CPU")
+        self.assertIsNone(engine.WhisperCppEngine._detect_device("rien"))
 
 
 if __name__ == "__main__":

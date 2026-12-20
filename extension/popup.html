@@ -6,7 +6,7 @@
 </head>
 <body>
   <header>
-    <h1>Cours Transcribe</h1>
+    <h1>Tab Transcribe</h1>
     <span id="health" class="dot" title="Serveur local"></span>
   </header>
 
@@ -17,16 +17,8 @@
 
   <div id="panel-capture" role="tabpanel">
   <section id="settings">
-    <label>Titre / Session (optionnel)
-      <input id="course" type="text" placeholder="reunion-equipe" autocomplete="off">
-    </label>
-    <label>Modèle
-        <select id="model">
-          <option value="parakeet-tdt-0.6b-v3">Parakeet v3 — Rapide &amp; précis (Recommandé)</option>
-          <option value="large-v3-turbo">whisper.cpp large-v3-turbo — Très précis</option>
-          <option value="medium">faster-whisper medium — Équilibré</option>
-          <option value="small">faster-whisper small — Léger</option>
-        </select>
+    <label>Titre (optionnel)
+      <input id="course" type="text" placeholder="reunion" autocomplete="off">
     </label>
     <details>
       <summary>Avancé</summary>

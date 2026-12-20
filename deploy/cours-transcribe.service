@@ -1,5 +1,5 @@
 [Unit]
-Description=Serveur local de transcription de cours (whisper.cpp / Parakeet / faster-whisper)
+Description=Serveur local de transcription en direct (whisper.cpp large-v3-turbo, GPU Vulkan)
 After=default.target
 
 [Service]

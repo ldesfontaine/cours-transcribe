@@ -5,7 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from .config import AVAILABLE_MODELS, DEFAULT_MODEL
+from .config import MODEL_LABEL
+from .engine import vulkan_built
 from .outputs import InvalidFilename, list_outputs, resolve_output
 from .viewer import render_page
 
@@ -13,7 +14,7 @@ EXTENSION_ORIGIN_PREFIX = "chrome-extension://"
 CHUNK = 1024 * 1024
 
 
-def make_handler(jobs, settings, streams=None):
+def make_handler(jobs, settings, streams=None, engine=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "cours-transcribe"
 
@@ -98,10 +99,12 @@ def make_handler(jobs, settings, streams=None):
             if path == "/health":
                 return self._send_json(200, {
                     "status": "ok",
-                    "models": list(AVAILABLE_MODELS),
-                    "default_model": DEFAULT_MODEL,
+                    "model": MODEL_LABEL,
                     "streaming": streams is not None,
                     "whisper_cpp_model": settings.whisper_cpp_model,
+                    "vulkan_built": vulkan_built(),
+                    # device réel une fois le modèle chargé (null tant qu'inactif) :
+                    "gpu_device": getattr(engine, "gpu_device", None),
                 })
             if path == "/outputs":
                 return self._send_json(200, list_outputs(settings.output_dir, self._base_url()))
@@ -159,28 +162,22 @@ def make_handler(jobs, settings, streams=None):
             return length
 
         def _transcribe(self, query):
-            model = query.get("model", [DEFAULT_MODEL])[0]
             course = query.get("course", [""])[0]
             prompt = query.get("prompt", [settings.initial_prompt])[0]
-            if model not in AVAILABLE_MODELS:
-                return self._send_json(400, {"error": f"modèle invalide : {model}"})
             length = self._read_length()
             if length is None:
                 return
             audio_path = self._save_body(length)
-            job = jobs.submit(audio_path, course, model, prompt)
+            job = jobs.submit(audio_path, course, prompt)
             self._send_json(202, {"job_id": job.id})
 
         # -- streaming (transcription en direct) ----------------------
         def _stream_start(self, query):
             if streams is None:
                 return self._send_json(404, {"error": "streaming indisponible"})
-            model = query.get("model", [DEFAULT_MODEL])[0]
             course = query.get("course", [""])[0]
             prompt = query.get("prompt", [settings.initial_prompt])[0]
-            if model not in AVAILABLE_MODELS:
-                return self._send_json(400, {"error": f"modèle invalide : {model}"})
-            session = streams.start(course, model, prompt)
+            session = streams.start(course, prompt)
             self._send_json(202, {"job_id": session.id})
 
         def _stream_chunk(self, query):
@@ -227,7 +224,7 @@ def make_handler(jobs, settings, streams=None):
     return Handler
 
 
-def create_server(jobs, settings, streams=None) -> ThreadingHTTPServer:
+def create_server(jobs, settings, streams=None, engine=None) -> ThreadingHTTPServer:
     return ThreadingHTTPServer(
-        (settings.host, settings.port), make_handler(jobs, settings, streams)
+        (settings.host, settings.port), make_handler(jobs, settings, streams, engine)
     )

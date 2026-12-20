@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .audio import SAMPLE_RATE
+from .config import MODEL_LABEL
 from .markdown import Segment, build_filename, render_markdown, unique_path
 
 log = logging.getLogger(__name__)
@@ -27,10 +28,10 @@ POLL_SECONDS = 0.3
 
 
 class StreamSession:
-    def __init__(self, session_id, engine, model, course, initial_prompt, output_dir, keep_audio):
+    def __init__(self, session_id, engine, course, initial_prompt, output_dir, keep_audio):
         self.id = session_id
         self.course = course
-        self.model = model
+        self.model = MODEL_LABEL
         self.initial_prompt = initial_prompt
         self.started = datetime.now()
         self.status = "running"
@@ -132,7 +133,7 @@ class StreamSession:
 
         offset = start_sample / SAMPLE_RATE
         window_end = offset + len(window) / SAMPLE_RATE
-        raw = self._engine.transcribe_samples(self.model, window, self.initial_prompt)
+        raw = self._engine.transcribe_samples(window, self.initial_prompt)
         segments = [Segment(offset + s.start, offset + s.end, s.text) for s in raw]
 
         forced = len(window) / SAMPLE_RATE >= MAX_WINDOW_SECONDS
@@ -192,9 +193,9 @@ class StreamManager:
         self._keep_audio = keep_audio
         self._sessions = {}
 
-    def start(self, course: str, model: str, initial_prompt: str) -> StreamSession:
+    def start(self, course: str, initial_prompt: str) -> StreamSession:
         session = StreamSession(
-            uuid.uuid4().hex, self._engine, model, course, initial_prompt,
+            uuid.uuid4().hex, self._engine, course, initial_prompt,
             self._output_dir, self._keep_audio,
         )
         self._sessions[session.id] = session

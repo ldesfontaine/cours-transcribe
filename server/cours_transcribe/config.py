@@ -1,26 +1,23 @@
-"""Configuration du serveur, lue depuis l'environnement."""
+"""Configuration du serveur, lue depuis l'environnement.
+
+Un seul moteur, un seul modèle : whisper.cpp avec le ggml large-v3-turbo-q8_0.
+Aucun choix de modèle exposé.
+"""
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
-PARAKEET_MODEL = "parakeet-tdt-0.6b-v3"
-WHISPER_CPP_MODELS = ("large-v3-turbo",)          # moteur whisper.cpp (GGUF ggml-org), streaming + batch
-FASTER_WHISPER_MODELS = ("small", "medium")        # fallback léger CTranslate2 (CPU)
-WHISPER_MODELS = WHISPER_CPP_MODELS + FASTER_WHISPER_MODELS
-AVAILABLE_MODELS = (PARAKEET_MODEL, *FASTER_WHISPER_MODELS, *WHISPER_CPP_MODELS)
-DEFAULT_MODEL = PARAKEET_MODEL
+# Étiquette du modèle écrite dans les métadonnées du `.md`.
+MODEL_LABEL = "whisper.cpp large-v3-turbo"
 
 # Nom de modèle pywhispercpp (téléchargé depuis ggml-org si aucun fichier local trouvé).
 WHISPER_CPP_DEFAULT_REF = "large-v3-turbo-q8_0"
 
 # Emplacements fouillés pour trouver un modèle whisper.cpp déjà présent (format ggml `.bin`).
-# NB : le GGUF d'Orca (~/.config/orca/speech-models/.../*.gguf) est au format transcribe.cpp,
-# incompatible avec whisper.cpp ; on n'y cherche que d'éventuels `.bin` ggml (jamais le `.gguf`).
 WHISPER_CPP_SEARCH_DIRS = (
     Path.home() / ".local/share/cours-transcribe/models",
     Path.home() / ".cache/whisper.cpp",
     Path.home() / ".local/share/pywhispercpp/models",
-    Path.home() / ".config/orca/speech-models/whisper-large-v3-turbo",
 )
 WHISPER_CPP_FILE_PATTERNS = ("*large-v3-turbo*.bin", "ggml-large-v3-turbo*.bin")
 
@@ -54,6 +51,7 @@ class Settings:
     initial_prompt: str = ""
     max_upload_bytes: int = 2 * 1024**3
     whisper_cpp_model: str = WHISPER_CPP_DEFAULT_REF
+    idle_unload_seconds: int = 300  # décharge le modèle après ce délai d'inactivité (0 = jamais)
 
     @classmethod
     def from_env(cls, env=os.environ) -> "Settings":
@@ -64,4 +62,5 @@ class Settings:
             keep_audio=env.get("COURS_KEEP_AUDIO", "0") == "1",
             initial_prompt=env.get("WHISPER_INITIAL_PROMPT", cls.initial_prompt),
             whisper_cpp_model=resolve_whisper_cpp_model(env),
+            idle_unload_seconds=int(env.get("COURS_IDLE_UNLOAD", cls.idle_unload_seconds)),
         )

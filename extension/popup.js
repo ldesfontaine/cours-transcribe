@@ -79,7 +79,7 @@ function render(state) {
   $("start").hidden = active;
   $("stop").hidden = !recording;
   $("timer").hidden = !recording;
-  for (const id of ["course", "model", "port"]) $(id).disabled = active;
+  for (const id of ["course", "port"]) $(id).disabled = active;
   if (recording) {
     runClock(state.startedAt);
     setStatus("Enregistrement de l'onglet actif… (transcription en direct)");
@@ -107,8 +107,8 @@ $("start").onclick = () =>
     $("result").hidden = true;
     $("live").hidden = true;
     $("transcript").textContent = "";
-    await chrome.storage.local.set({ settings: { course: $("course").value, model: $("model").value, port: $("port").value } });
-    await send("start", { serverUrl: serverUrl(), course: $("course").value.trim(), model: $("model").value });
+    await chrome.storage.local.set({ settings: { course: $("course").value, port: $("port").value } });
+    await send("start", { serverUrl: serverUrl(), course: $("course").value.trim() });
   });
 
 $("stop").onclick = () => run(() => send("stop"));
@@ -212,9 +212,8 @@ chrome.storage.onChanged.addListener((changes) => changes.state && render(change
 (async function init() {
   const { settings, state } = await chrome.storage.local.get(["settings", "state"]);
   if (settings) {
-    $("course").value = settings.course;
-    $("model").value = settings.model;
-    $("port").value = settings.port;
+    $("course").value = settings.course ?? "";
+    $("port").value = settings.port ?? 8765;
   }
   render(state ?? { phase: "idle" });
   checkHealth();

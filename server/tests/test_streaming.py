@@ -23,12 +23,11 @@ class FakeStreamEngine:
     def __init__(self):
         self.calls = []
 
-    def transcribe_samples(self, model, samples, initial_prompt):
-        self.calls.append((model, len(samples), initial_prompt))
+    def transcribe_samples(self, samples, initial_prompt):
+        self.calls.append((len(samples), initial_prompt))
         seconds = max(1, len(samples) // 16000)
         return [Segment(0.0, float(seconds), f"mot{seconds}")]
 
-    # inutile ici mais présent pour coller à l'interface RoutingEngine
     def transcribe(self, *a):
         raise NotImplementedError
 
@@ -56,7 +55,7 @@ class StreamSessionTests(unittest.TestCase):
 
     def test_feed_then_stop_writes_markdown_and_transcript(self):
         mgr = StreamManager(self.engine, self.out)
-        session = mgr.start("mon-cours", "large-v3-turbo", "vocab")
+        session = mgr.start("mon-cours", "vocab")
         mgr.feed(session.id, pcm(2))
         self.assertTrue(mgr.stop(session.id))
         self.wait_done(session)
@@ -68,8 +67,7 @@ class StreamSessionTests(unittest.TestCase):
         self.assertTrue(md.is_file())
         self.assertTrue(md.name.endswith("_mon-cours.md"))
         self.assertIn("mon-cours", md.read_text(encoding="utf-8"))
-        self.assertEqual(self.engine.calls[0][0], "large-v3-turbo")
-        self.assertEqual(self.engine.calls[0][2], "vocab")
+        self.assertEqual(self.engine.calls[0][1], "vocab")
 
     def test_unknown_session(self):
         mgr = StreamManager(self.engine, self.out)
@@ -79,7 +77,7 @@ class StreamSessionTests(unittest.TestCase):
 
     def test_keep_audio_writes_wav(self):
         mgr = StreamManager(self.engine, self.out, keep_audio=True)
-        session = mgr.start("c", "large-v3-turbo", "")
+        session = mgr.start("c", "")
         mgr.feed(session.id, pcm(1))
         mgr.stop(session.id)
         self.wait_done(session)
@@ -117,7 +115,7 @@ class StreamHttpTests(unittest.TestCase):
         self.assertIn("whisper_cpp_model", body)
 
     def test_full_streaming_cycle(self):
-        status, body = self.call("/stream/start?course=tp&model=large-v3-turbo", "POST", b"", EXT)
+        status, body = self.call("/stream/start?course=tp", "POST", b"", EXT)
         self.assertEqual(status, 202)
         job_id = body["job_id"]
         _, body = self.call(f"/jobs/{job_id}", headers=EXT)
@@ -137,10 +135,6 @@ class StreamHttpTests(unittest.TestCase):
     def test_stream_chunk_unknown_session(self):
         status, _ = self.call("/stream/chunk?job=nope", "POST", b"\x00\x00", EXT)
         self.assertEqual(status, 404)
-
-    def test_stream_start_rejects_bad_model(self):
-        status, _ = self.call("/stream/start?model=huge", "POST", b"", EXT)
-        self.assertEqual(status, 400)
 
 
 if __name__ == "__main__":

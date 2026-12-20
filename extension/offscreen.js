@@ -62,12 +62,12 @@ async function flush() {
   }
 }
 
-async function start({ streamId, serverUrl, course, model, prompt }) {
+async function start({ streamId, serverUrl, course, prompt }) {
   stream = await navigator.mediaDevices.getUserMedia({
     audio: { mandatory: { chromeMediaSource: "tab", chromeMediaSourceId: streamId } },
   });
 
-  const query = new URLSearchParams({ course, model, prompt: prompt ?? "" });
+  const query = new URLSearchParams({ course, prompt: prompt ?? "" });
   const response = await fetch(`${serverUrl}/stream/start?${query}`, { method: "POST" });
   const body = await response.json();
   if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`);
