@@ -23,7 +23,7 @@ class FakeEngine:
         self.fail = fail
         self.prompts = []
 
-    def transcribe(self, audio_path, model, initial_prompt, on_progress):
+    def transcribe(self, audio_path, initial_prompt, on_progress):
         self.prompts.append(initial_prompt)
         if self.fail:
             raise RuntimeError("boom")
@@ -92,8 +92,9 @@ class ServerTests(unittest.TestCase):
     def test_health_with_cors(self):
         status, body, headers = self.call("/health", headers=EXT)
         self.assertEqual(status, 200)
-        self.assertEqual(body["models"], ["parakeet-tdt-0.6b-v3", "small", "medium", "large-v3-turbo"])
-        self.assertEqual(body["default_model"], "parakeet-tdt-0.6b-v3")
+        self.assertIn("large-v3-turbo", body["model"])
+        self.assertNotIn("models", body)  # plus de liste de modèles : un seul moteur
+        self.assertIn("vulkan_built", body)
         self.assertEqual(headers["Access-Control-Allow-Origin"], EXT["Origin"])
 
     def test_foreign_origin_rejected(self):
@@ -108,7 +109,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn("POST", headers["Access-Control-Allow-Methods"])
 
     def test_transcribe_end_to_end_and_cleanup(self):
-        status, body, _ = self.call("/transcribe?course=reunion-equipe&model=small", "POST", b"audio", EXT)
+        status, body, _ = self.call("/transcribe?course=reunion-equipe", "POST", b"audio", EXT)
         self.assertEqual(status, 202)
         job = self.wait_job(body["job_id"])
         self.assertEqual(job["status"], "done")
@@ -130,11 +131,6 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(engine.prompts[0], "")
         self.assertEqual(engine.prompts[1], "Mon vocab")
 
-    def test_large_model_accepted(self):
-        status, body, _ = self.call("/transcribe?model=large-v3-turbo", "POST", b"a")
-        self.assertEqual(status, 202)
-        self.wait_job(body["job_id"])
-
     def test_keep_audio(self):
         self.stop()
         self.start(keep_audio=True)
@@ -151,7 +147,6 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(self.jobs.get(body["job_id"]).audio_path.exists())
 
     def test_validation_errors(self):
-        self.assertEqual(self.call("/transcribe?model=huge", "POST", b"x")[0], 400)
         self.assertEqual(self.call("/transcribe", "POST", b"")[0], 400)
         self.assertEqual(self.call("/transcribe", "POST", b"x" * 1001)[0], 413)
         self.assertEqual(self.call("/jobs/nope")[0], 404)

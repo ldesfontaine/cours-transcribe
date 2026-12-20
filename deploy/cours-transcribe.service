@@ -1,10 +1,13 @@
 [Unit]
-Description=Serveur local de transcription de cours (faster-whisper)
+Description=Serveur local de transcription en direct (whisper.cpp large-v3-turbo, GPU Vulkan)
 After=default.target
 
 [Service]
 Environment=PYTHONPATH=%h/.local/share/cours-transcribe/app
 Environment=WHISPER_THREADS=6
+# Modèle whisper.cpp (large-v3-turbo). Laisser vide pour l'auto-détection :
+# un fichier ggml local trouvé est réutilisé, sinon large-v3-turbo-q8_0 est téléchargé.
+# Pour forcer un fichier précis : Environment=WHISPER_CPP_MODEL=%h/.local/share/cours-transcribe/models/ggml-large-v3-turbo-q8_0.bin
 ExecStart=%h/.local/share/cours-transcribe/venv/bin/python -m cours_transcribe
 Restart=always
 RestartSec=3

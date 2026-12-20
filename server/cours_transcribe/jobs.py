@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from .config import MODEL_LABEL
 from .markdown import build_filename, render_markdown, unique_path
 
 log = logging.getLogger(__name__)
@@ -16,10 +17,10 @@ log = logging.getLogger(__name__)
 class Job:
     id: str
     course: str
-    model: str
     initial_prompt: str
     audio_path: Path
     started: datetime
+    model: str = MODEL_LABEL
     status: str = "queued"
     progress: float = 0.0
     duration: float = 0.0
@@ -50,8 +51,8 @@ class JobManager:
         self._queue = queue.Queue()
         threading.Thread(target=self._worker, daemon=True).start()
 
-    def submit(self, audio_path: Path, course: str, model: str, initial_prompt: str) -> Job:
-        job = Job(uuid.uuid4().hex, course, model, initial_prompt, audio_path, datetime.now())
+    def submit(self, audio_path: Path, course: str, initial_prompt: str) -> Job:
+        job = Job(uuid.uuid4().hex, course, initial_prompt, audio_path, datetime.now())
         self._jobs[job.id] = job
         self._queue.put(job)
         return job
@@ -69,7 +70,7 @@ class JobManager:
             def on_progress(done, total):
                 job.progress = min(done / total, 1.0) if total else 0.0
 
-            result = self._engine.transcribe(job.audio_path, job.model, job.initial_prompt, on_progress)
+            result = self._engine.transcribe(job.audio_path, job.initial_prompt, on_progress)
             job.duration = result.duration
             job.markdown = render_markdown(
                 result.segments,

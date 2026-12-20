@@ -5,7 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from .config import AVAILABLE_MODELS, DEFAULT_MODEL
+from .config import MODEL_LABEL
+from .engine import vulkan_built
 from .outputs import InvalidFilename, list_outputs, resolve_output
 from .viewer import render_page
 
@@ -13,7 +14,7 @@ EXTENSION_ORIGIN_PREFIX = "chrome-extension://"
 CHUNK = 1024 * 1024
 
 
-def make_handler(jobs, settings):
+def make_handler(jobs, settings, streams=None, engine=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "cours-transcribe"
 
@@ -96,15 +97,22 @@ def make_handler(jobs, settings):
                 return
             path = urlparse(self.path).path
             if path == "/health":
-                return self._send_json(
-                    200, {"status": "ok", "models": list(AVAILABLE_MODELS), "default_model": DEFAULT_MODEL}
-                )
+                return self._send_json(200, {
+                    "status": "ok",
+                    "model": MODEL_LABEL,
+                    "streaming": streams is not None,
+                    "whisper_cpp_model": settings.whisper_cpp_model,
+                    "vulkan_built": vulkan_built(),
+                    # device réel une fois le modèle chargé (null tant qu'inactif) :
+                    "gpu_device": getattr(engine, "gpu_device", None),
+                })
             if path == "/outputs":
                 return self._send_json(200, list_outputs(settings.output_dir, self._base_url()))
             if path.startswith("/outputs/"):
                 return self._serve_output(path[len("/outputs/"):])
             if path.startswith("/jobs/"):
-                job = jobs.get(path[len("/jobs/"):])
+                job_id = path[len("/jobs/"):]
+                job = jobs.get(job_id) or (streams.get(job_id) if streams else None)
                 if job is None:
                     return self._send_json(404, {"error": "job inconnu"})
                 return self._send_json(200, job.to_dict())
@@ -127,25 +135,80 @@ def make_handler(jobs, settings):
             if not self._guard():
                 return
             url = urlparse(self.path)
-            if url.path != "/transcribe":
-                return self._send_json(404, {"error": "route inconnue"})
             query = parse_qs(url.query)
-            model = query.get("model", [DEFAULT_MODEL])[0]
-            course = query.get("course", [""])[0]
-            prompt = query.get("prompt", [settings.initial_prompt])[0]
-            if model not in AVAILABLE_MODELS:
-                return self._send_json(400, {"error": f"modèle invalide : {model}"})
+            if url.path == "/transcribe":
+                return self._transcribe(query)
+            if url.path == "/stream/start":
+                return self._stream_start(query)
+            if url.path == "/stream/chunk":
+                return self._stream_chunk(query)
+            if url.path == "/stream/stop":
+                return self._stream_stop(query)
+            self._send_json(404, {"error": "route inconnue"})
+
+        def _read_length(self):
+            """Longueur du corps validée, ou None (la réponse d'erreur est déjà envoyée)."""
             try:
                 length = int(self.headers.get("Content-Length", ""))
             except ValueError:
-                return self._send_json(411, {"error": "Content-Length requis"})
+                self._send_json(411, {"error": "Content-Length requis"})
+                return None
             if length <= 0:
-                return self._send_json(400, {"error": "audio vide"})
+                self._send_json(400, {"error": "audio vide"})
+                return None
             if length > settings.max_upload_bytes:
-                return self._send_json(413, {"error": "audio trop volumineux"})
+                self._send_json(413, {"error": "audio trop volumineux"})
+                return None
+            return length
+
+        def _transcribe(self, query):
+            course = query.get("course", [""])[0]
+            prompt = query.get("prompt", [settings.initial_prompt])[0]
+            length = self._read_length()
+            if length is None:
+                return
             audio_path = self._save_body(length)
-            job = jobs.submit(audio_path, course, model, prompt)
+            job = jobs.submit(audio_path, course, prompt)
             self._send_json(202, {"job_id": job.id})
+
+        # -- streaming (transcription en direct) ----------------------
+        def _stream_start(self, query):
+            if streams is None:
+                return self._send_json(404, {"error": "streaming indisponible"})
+            course = query.get("course", [""])[0]
+            prompt = query.get("prompt", [settings.initial_prompt])[0]
+            session = streams.start(course, prompt)
+            self._send_json(202, {"job_id": session.id})
+
+        def _stream_chunk(self, query):
+            if streams is None:
+                return self._send_json(404, {"error": "streaming indisponible"})
+            session_id = query.get("job", [""])[0]
+            length = self._read_length()
+            if length is None:
+                return
+            data = self._read_body(length)
+            if not streams.feed(session_id, data):
+                return self._send_json(404, {"error": "session inconnue"})
+            self._send_json(200, {"ok": True})
+
+        def _stream_stop(self, query):
+            if streams is None:
+                return self._send_json(404, {"error": "streaming indisponible"})
+            session_id = query.get("job", [""])[0]
+            if not streams.stop(session_id):
+                return self._send_json(404, {"error": "session inconnue"})
+            self._send_json(200, {"job_id": session_id})
+
+        def _read_body(self, length: int) -> bytes:
+            parts, remaining = [], length
+            while remaining:
+                chunk = self.rfile.read(min(CHUNK, remaining))
+                if not chunk:
+                    break
+                parts.append(chunk)
+                remaining -= len(chunk)
+            return b"".join(parts)
 
         def _save_body(self, length: int) -> Path:
             with tempfile.NamedTemporaryFile(prefix="cours-", suffix=".webm", delete=False) as tmp:
@@ -161,5 +224,7 @@ def make_handler(jobs, settings):
     return Handler
 
 
-def create_server(jobs, settings) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((settings.host, settings.port), make_handler(jobs, settings))
+def create_server(jobs, settings, streams=None, engine=None) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer(
+        (settings.host, settings.port), make_handler(jobs, settings, streams, engine)
+    )

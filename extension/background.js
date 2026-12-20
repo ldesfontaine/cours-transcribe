@@ -1,4 +1,5 @@
-// Service worker : orchestre la capture (onglet -> document offscreen) et le badge REC.
+// Service worker : orchestre la capture en direct (onglet -> document offscreen) et le badge REC.
+// La session de transcription est créée dès le Start : le popup affiche le texte au fil de l'eau.
 const OFFSCREEN_URL = "offscreen.html";
 const IDLE = { phase: "idle" };
 
@@ -22,34 +23,32 @@ async function ensureOffscreen() {
   });
 }
 
-async function start({ serverUrl, course, model }) {
+async function start({ serverUrl, course, prompt }) {
   if ((await getState()).phase === "recording") throw new Error("Enregistrement déjà en cours.");
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab) throw new Error("Aucun onglet actif.");
   const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
   await ensureOffscreen();
-  const reply = await chrome.runtime.sendMessage({ target: "offscreen", type: "start", streamId });
+  const reply = await chrome.runtime.sendMessage({
+    target: "offscreen", type: "start", streamId, serverUrl, course, prompt,
+  });
   if (reply?.error) throw new Error(reply.error);
-  await setState({ phase: "recording", startedAt: Date.now(), serverUrl, course, model });
+  await setState({
+    phase: "recording", startedAt: Date.now(), serverUrl, course, jobId: reply.jobId,
+  });
 }
 
 async function stop() {
   const state = await getState();
   if (state.phase !== "recording") throw new Error("Aucun enregistrement en cours.");
-  await setState({ ...state, phase: "uploading" });
-  const reply = await chrome.runtime.sendMessage({
-    target: "offscreen",
-    type: "stop",
-    serverUrl: state.serverUrl,
-    course: state.course,
-    model: state.model,
-  });
+  await setState({ ...state, phase: "finalizing" });
+  const reply = await chrome.runtime.sendMessage({ target: "offscreen", type: "stop" });
   await chrome.offscreen.closeDocument();
   if (reply?.error) {
     await setState({ phase: "error", error: reply.error });
     throw new Error(reply.error);
   }
-  await setState({ phase: "transcribing", jobId: reply.jobId, serverUrl: state.serverUrl });
+  await setState({ phase: "transcribing", jobId: state.jobId, serverUrl: state.serverUrl });
 }
 
 async function reset() {
