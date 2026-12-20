@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Empaquète extension/ en un .zip partageable dans dist/.
+# Empaquète l'extension Perch (extension/) en un .zip partageable dans dist/.
 # Le zip contient les fichiers à la racine : il suffit de le dézipper et de pointer
 # « Charger l'extension non empaquetée » sur le dossier obtenu.
 # (Pas de publication Chrome Web Store : décision du propriétaire, hors scope.)
@@ -15,7 +15,7 @@ command -v zip >/dev/null 2>&1 || { echo "zip requis : sudo apt install zip" >&2
 # Version lue dans le manifest (sans dépendance à jq).
 version="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$src/manifest.json" | head -n1)"
 version="${version:-dev}"
-out="$dist/tab-transcribe-extension-v$version.zip"
+out="$dist/perch-extension-v$version.zip"
 
 mkdir -p "$dist"
 rm -f "$out"

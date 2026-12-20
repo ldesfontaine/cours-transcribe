@@ -52,6 +52,8 @@ class Settings:
     max_upload_bytes: int = 2 * 1024**3
     whisper_cpp_model: str = WHISPER_CPP_DEFAULT_REF
     idle_unload_seconds: int = 300  # décharge le modèle après ce délai d'inactivité (0 = jamais)
+    # Config des destinataires Orca (Send to Orca), persistée côté serveur.
+    recipients_path: Path = Path.home() / ".local/share/cours-transcribe/perch-recipients.json"
 
     @classmethod
     def from_env(cls, env=os.environ) -> "Settings":
@@ -63,4 +65,5 @@ class Settings:
             initial_prompt=env.get("WHISPER_INITIAL_PROMPT", cls.initial_prompt),
             whisper_cpp_model=resolve_whisper_cpp_model(env),
             idle_unload_seconds=int(env.get("COURS_IDLE_UNLOAD", cls.idle_unload_seconds)),
+            recipients_path=Path(env.get("PERCH_RECIPIENTS", cls.recipients_path)).expanduser(),
         )

@@ -4,49 +4,176 @@
   <meta charset="utf-8">
   <link rel="stylesheet" href="popup.css">
 </head>
-<body>
-  <header>
-    <h1>Tab Transcribe</h1>
-    <span id="health" class="dot" title="Serveur local"></span>
+<body data-view="transcribe">
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="assets/perch-mark.svg" alt="" width="26" height="26">
+      <span class="brand-name">Perch</span>
+    </div>
+    <div class="topbar-actions">
+      <span id="health" class="dot" title="Serveur local"></span>
+      <button id="open-settings" class="icon-btn" title="Réglages" aria-label="Réglages">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
   </header>
 
-  <nav role="tablist">
-    <button role="tab" id="tab-capture" aria-selected="true" aria-controls="panel-capture">Capture</button>
-    <button role="tab" id="tab-outputs" aria-selected="false" aria-controls="panel-outputs">Outputs</button>
+  <main>
+    <!-- ===================== TRANSCRIBE ===================== -->
+    <section class="view" data-view="transcribe">
+      <div id="hero" class="card hero">
+        <div class="hero-head">
+          <div>
+            <h2 class="hero-title">Transcription live</h2>
+            <p class="hero-sub">Capture l'audio de l'onglet, transcrit en direct.</p>
+          </div>
+          <img class="hero-mascot" src="assets/perch-mark.svg" alt="" width="46" height="46">
+        </div>
+
+        <div id="timer" hidden>00:00:00</div>
+
+        <label class="field">Titre <span class="opt">(optionnel)</span>
+          <input id="course" type="text" placeholder="réunion" autocomplete="off">
+        </label>
+
+        <button id="start" class="btn primary">Démarrer la capture</button>
+        <button id="stop" class="btn danger" hidden>Arrêter</button>
+
+        <p id="status" class="status"></p>
+        <div id="live" hidden>
+          <pre id="transcript" aria-live="polite"></pre>
+        </div>
+        <div id="result" class="result" hidden>
+          <code id="path"></code>
+          <button id="copy" class="btn ghost">Copier le Markdown</button>
+        </div>
+      </div>
+      <button id="open-outputs" class="row-link">
+        <span>Transcriptions enregistrées</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+    </section>
+
+    <!-- ===================== TOOLBOX ===================== -->
+    <section class="view" data-view="toolbox" hidden>
+      <div class="card hero">
+        <div class="hero-head">
+          <div>
+            <h2 class="hero-title">Boîte à outils</h2>
+            <p class="hero-sub">Utilitaires DevSecOps, 100% hors-ligne.</p>
+          </div>
+        </div>
+        <div class="segmented wrap" id="tool-pick" role="tablist"></div>
+        <div id="tool-dir" class="segmented small" role="tablist"></div>
+
+        <label class="field" id="tool-input-wrap">
+          <span id="tool-input-label">Entrée</span>
+          <textarea id="tool-input" rows="3" placeholder="Texte…"></textarea>
+        </label>
+        <button id="tool-run" class="btn primary">Exécuter</button>
+
+        <label class="field">Sortie
+          <textarea id="tool-output" rows="3" readonly placeholder="Résultat…"></textarea>
+        </label>
+        <button id="tool-copy" class="btn ghost">Copier la sortie</button>
+        <p id="tool-status" class="status"></p>
+      </div>
+    </section>
+
+    <!-- ===================== SEND TO ORCA ===================== -->
+    <section class="view" data-view="orca" hidden>
+      <div class="card hero">
+        <div class="hero-head">
+          <div>
+            <h2 class="hero-title">Envoyer vers Orca</h2>
+            <p class="hero-sub">Pousse l'onglet (URL, titre, sélection) à un agent.</p>
+          </div>
+        </div>
+        <div class="context-preview">
+          <div class="ctx-title" id="orca-title">—</div>
+          <div class="ctx-url" id="orca-url">—</div>
+          <div class="ctx-sel" id="orca-sel" hidden></div>
+        </div>
+        <div class="recipients" id="orca-recipients"></div>
+        <p id="orca-status" class="status"></p>
+        <button id="orca-manage" class="row-link compact">
+          <span>Gérer les destinataires</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- ===================== OUTPUTS (detail) ===================== -->
+    <section class="view detail" data-view="outputs" hidden>
+      <button class="back" data-back="transcribe">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        Transcription
+      </button>
+      <h2 class="detail-title">Transcriptions</h2>
+      <p id="outputs-status" class="status"></p>
+      <ul id="outputs-list"></ul>
+    </section>
+
+    <!-- ===================== SETTINGS (detail) ===================== -->
+    <section class="view detail" data-view="settings" hidden>
+      <button class="back" data-back="transcribe">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        Retour
+      </button>
+      <h2 class="detail-title">Réglages</h2>
+      <div class="card">
+        <label class="field">Thème</label>
+        <div class="segmented" id="theme-pick" role="tablist">
+          <button class="seg" data-theme="system" aria-selected="true">Système</button>
+          <button class="seg" data-theme="light">Clair</button>
+          <button class="seg" data-theme="dark">Sombre</button>
+        </div>
+      </div>
+      <button id="open-orca-recipients" class="row-link">
+        <span>Destinataires Orca</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+      <div class="card">
+        <label class="field">Port du serveur local
+          <input id="port" type="number" min="1" max="65535" value="8765">
+        </label>
+        <p class="hint">Serveur local de transcription (127.0.0.1). Perch n'envoie rien à l'extérieur.</p>
+      </div>
+      <p class="about">Perch · copilote de navigateur · 100% local</p>
+    </section>
+
+    <!-- ============== DESTINATAIRES ORCA (detail) ============== -->
+    <section class="view detail" data-view="orca-recipients" hidden>
+      <button class="back" data-back="settings">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        Réglages
+      </button>
+      <h2 class="detail-title">Destinataires Orca</h2>
+      <p class="hint">Chaque destinataire cible un bot Orca. Pour l'Orca du travail (autre instance),
+        ajoute un destinataire avec le nom d'environnement dans « Serveur / env » (passé à
+        <code>--on</code>). Laisse vide pour l'Orca local.</p>
+      <div id="recip-editor"></div>
+      <button id="recip-add" class="btn ghost">+ Ajouter un destinataire</button>
+      <button id="recip-save" class="btn primary">Enregistrer</button>
+      <p id="recip-status" class="status"></p>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Modules">
+    <button class="tab" data-nav="transcribe" aria-selected="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4"/></svg>
+      <span>Transcribe</span>
+    </button>
+    <button class="tab" data-nav="toolbox">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.1-2.1z"/></svg>
+      <span>Toolbox</span>
+    </button>
+    <button class="tab" data-nav="orca">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+      <span>Orca</span>
+    </button>
   </nav>
 
-  <div id="panel-capture" role="tabpanel">
-  <section id="settings">
-    <label>Titre (optionnel)
-      <input id="course" type="text" placeholder="reunion" autocomplete="off">
-    </label>
-    <details>
-      <summary>Avancé</summary>
-      <label>Port du serveur local
-        <input id="port" type="number" min="1" max="65535" value="8765">
-      </label>
-    </details>
-  </section>
-
-  <div id="timer" hidden>00:00:00</div>
-  <button id="start" class="primary">Start</button>
-  <button id="stop" class="danger" hidden>Stop</button>
-
-  <p id="status"></p>
-  <progress id="progress" max="1" value="0" hidden></progress>
-  <div id="live" hidden>
-    <pre id="transcript" aria-live="polite"></pre>
-  </div>
-  <div id="result" hidden>
-    <code id="path"></code>
-    <button id="copy">Copier le Markdown</button>
-  </div>
-  </div>
-
-  <div id="panel-outputs" role="tabpanel" hidden>
-    <p id="outputs-status"></p>
-    <ul id="outputs-list"></ul>
-  </div>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Perch">
+  <!-- Perch mark : jeton encre sombre, perroquet mauve, bec orange crochu. Lisible dès 16px. -->
+  <defs>
+    <clipPath id="coin"><circle cx="64" cy="64" r="60"/></clipPath>
+  </defs>
+  <circle cx="64" cy="64" r="60" fill="#18131f"/>
+  <g clip-path="url(#coin)">
+    <circle cx="64" cy="64" r="60" fill="none" stroke="#69407b" stroke-width="3" opacity="0.6"/>
+    <!-- crête balayée vers l'arrière (3 plumes) -->
+    <path d="M58 40 Q40 26 30 30 Q46 34 54 46 Z" fill="#b999c7"/>
+    <path d="M62 38 Q48 20 36 20 Q54 28 58 44 Z" fill="#b999c7"/>
+    <path d="M68 38 Q60 18 48 14 Q66 24 66 42 Z" fill="#b999c7" opacity="0.9"/>
+    <!-- tête / corps -->
+    <path d="M40 98 Q22 92 22 66 Q22 36 58 36 Q82 36 88 58 Q86 92 58 98 Q48 100 40 98 Z" fill="#b999c7"/>
+    <!-- ombre mauve profonde sous le corps -->
+    <path d="M40 98 Q22 92 22 66 Q22 58 26 52 Q24 74 40 90 Q52 96 72 92 Q66 98 58 98 Q48 100 40 98 Z" fill="#69407b" opacity="0.35"/>
+    <!-- bec crochu orange : mandibule haute + pointe -->
+    <path d="M84 52 Q112 52 112 68 Q112 82 96 78 Q93 64 84 60 Z" fill="#d96542"/>
+    <path d="M96 78 Q100 86 90 84 Q88 79 90 75 Z" fill="#c0512f"/>
+    <!-- cire (narine) -->
+    <circle cx="90" cy="58" r="2" fill="#18131f" opacity="0.4"/>
+    <!-- oeil -->
+    <circle cx="62" cy="60" r="8.5" fill="#18131f"/>
+    <circle cx="64.5" cy="57.5" r="2.7" fill="#b999c7"/>
+    <!-- joue orange discrète -->
+    <circle cx="46" cy="76" r="6.5" fill="#d96542" opacity="0.26"/>
+  </g>
+</svg>
