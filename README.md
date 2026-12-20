@@ -9,11 +9,12 @@ veille sur ton onglet. Une seule extension MV3 (Brave/Chrome) + un petit serveur
   large-v3-turbo** (ggml Q8_0), accéléré **GPU Vulkan**.
 - **Inspect** (DevSecOps, read-only) — la posture sécurité de la page : en-têtes (CSP, HSTS,
   X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy), HTTPS / contenu
-  mixte, et cookies (Secure / HttpOnly / SameSite).
+  mixte, cookies (Secure / HttpOnly / SameSite), et un **scan de secrets** (clés/tokens qui
+  traînent dans le source) avec valeurs **masquées**.
 - **Toolbox** (hors-ligne) — utilitaires DevSecOps au clavier : base64, URL, décodeur JWT,
-  SHA-256, UUID v4.
-- **Send to Orca** — pousse le contexte de l'onglet (URL, titre, sélection) vers un agent Orca
-  (**Bot-Laptop**, **Bot-Ecole**, **Raph**) via la CLI `orca`.
+  hash SHA-256/SHA-1, UUID v4, timestamp Unix ↔ date, prettify/minify JSON, décodage HTML+URL.
+- **Send to Orca** — pousse le contexte de l'onglet (URL, titre, sélection) vers un agent Orca ;
+  **destinataires configurables** (pour viser l'Orca du travail, une autre instance).
 
 ```
 extension/  Extension MV3 (popup à modules, tabCapture + offscreen, assets/icônes Perch)
@@ -45,11 +46,13 @@ Certains modules ouvrent un détail avec **bouton retour** (liste des transcript
    supprimer). Inchangé fonctionnellement : streaming, onglet audible, `.md`.
 2. **Inspect** — **Analyser l'onglet actif** : score d'en-têtes présents (ex. `5/6`), carte
    Transport (HTTPS, contenu mixte), carte En-têtes (pastille vert/corail par en-tête), carte
-   Cookies (flags Secure/HttpOnly/SameSite).
-3. **Toolbox** — un *segmented control* choisit l'outil, un autre le sens (encoder/décoder le cas
-   échéant) ; entrée → **Exécuter** → sortie copiable. Tout en local, rien n'est envoyé.
+   Cookies (flags Secure/HttpOnly/SameSite), carte **Scan de secrets** (type, sévérité, valeur
+   masquée, source + ligne) avec un bouton **« Scanner aussi le DOM vivant »**.
+3. **Toolbox** — un *segmented control* choisit l'outil, un autre le mode ; entrée → **Exécuter**
+   → sortie copiable. Tout en local, rien n'est envoyé. Le registre d'outils est extensible (un
+   simple tableau dans `popup.js`).
 4. **Send to Orca** — aperçu du contexte (titre, URL, sélection si dispo) puis un bouton par
-   destinataire ; le statut d'envoi s'affiche sous les boutons.
+   destinataire **configurable** ; « Gérer les destinataires » ouvre l'éditeur.
 
 ### Méthode retenue pour Inspect
 
@@ -60,22 +63,52 @@ contournement CORS. Les **cookies** sont lus côté extension via **`chrome.cook
 `HttpOnly`, contrairement à `document.cookie`), autorisé par `activeTab` + `cookies` sur l'onglet
 courant uniquement.
 
-### Commande Send to Orca
+### Scan de secrets
 
-Le serveur local shelle vers la CLI `orca` (liste d'arguments, **jamais** via un shell ;
-destinataire validé contre une liste blanche) :
+Deux chemins, **100% local**, valeurs toujours **masquées** (court préfixe + longueur ; jamais le
+secret entier, rien n'est loggé) :
+
+- **Source (serveur)** — lancé automatiquement à l'analyse : le serveur local récupère le HTML +
+  les **scripts JS liés** (same-origin + quelques externes) et les scanne (`GET
+  /inspect/secrets?url=…`). Passer par le serveur garde l'extension à privilège minimal.
+- **DOM vivant (sur clic)** — bouton explicite : l'extension lit le **DOM rendu** via
+  `activeTab` + `scripting` (lecture seule, aucune modification) et l'envoie au serveur
+  (`POST /inspect/secrets/scan`) — utile pour les secrets **injectés à l'exécution**, absents du
+  HTML brut.
+
+Jeu de regex curé (type gitleaks/trufflehog), facilement extensible (`RULES` dans
+`server/cours_transcribe/secrets_scan.py`) : clés AWS (AKIA + `aws_secret`), clé Google (AIza),
+tokens GitHub (`ghp_/gho_/ghs_/github_pat_`), Slack (`xox…` + webhooks), Stripe (`sk_live/rk_live`
++ test), **clés privées PEM**, JWT, jetons Bearer, `Authorization: Basic` en dur, Twilio,
+SendGrid, npm, Mailgun, et une règle **générique** (`api_key/secret/password/token = "…"`) filtrée
+par **entropie minimale** et anti-placeholder. Les **data: URI** (images inline) sont neutralisés
+pour éviter les faux positifs.
+
+### Send to Orca — destinataires configurables
+
+Les destinataires ne sont **pas codés en dur**. Ils vivent dans une config éditable (écran
+**Réglages → Destinataires Orca**, ou « Gérer les destinataires » depuis le module), persistée
+**côté extension** (`chrome.storage`, source de l'UI) **et côté serveur**
+(`~/.local/share/cours-transcribe/perch-recipients.json`, override `PERCH_RECIPIENTS`). Chaque
+destinataire = `{ label, bot, env (optionnel), type }`. Le serveur construit la commande depuis sa
+**liste blanche dynamique** (liste d'arguments, **jamais** via un shell ; `bot`/`env` validés
+contre une charte stricte) :
 
 ```bash
-orca orchestration send [--on Orca-] --to bot:<Nom> --type handoff \
+orca orchestration send [--on <env>] --to bot:<name> --type <handoff|question|status> \
     --subject '[Perch] <titre>' --body '<URL + titre + sélection>'
 ```
 
-`Bot-Laptop` est local (pas de `--on`) ; `Bot-Ecole` et `Raph` sont sur le serveur Orca pairé
-`Orca-` (`--on Orca-`). En cas d'échec (CLI absente, destinataire indisponible, identité d'émission
-manquante), l'endpoint renvoie un **statut lisible** affiché dans le popup. Pour que l'émission
-réelle aboutisse, le service doit disposer d'une **identité Orca** (être lancé depuis une session
-Orca, ou `PERCH_ORCA_BIN` + un handle terminal) ; sinon `orca` répond `no_active_sender_terminal`
-et Perch l'indique proprement.
+**Orca du travail (autre instance).** Il suffit d'ajouter un destinataire avec le **nom
+d'environnement Orca** du travail dans « Serveur / env » (passé à `--on <env>`) ; laisser vide
+pour l'Orca local. Par défaut, `Bot-Laptop` (local), `Bot-Ecole` et `Raph` (`--on Orca-`) sont
+pré-remplis et modifiables.
+
+En cas d'échec (CLI absente, destinataire indisponible, identité d'émission manquante), l'endpoint
+renvoie un **statut lisible** affiché dans le popup. Pour que l'émission réelle aboutisse, le
+service doit disposer d'une **identité Orca** (être lancé depuis une session Orca, ou
+`PERCH_ORCA_BIN` + un handle terminal) ; sinon `orca` répond `no_active_sender_terminal` et Perch
+l'indique proprement.
 
 ## Quickstart (sans sudo, CPU)
 
@@ -141,14 +174,19 @@ journalctl --user -u cours-transcribe | grep -i vulkan   # "using Vulkan0 backen
 ## Sécurité (v1)
 
 - **Aucune capacité d'action/clic sur la page.** Inspect et Toolbox sont read-only / locaux ;
-  Send to Orca ne lit que titre, URL et (si demandé) la sélection. La lecture de sélection se fait
-  via un `chrome.scripting.executeScript` **déclenché par l'utilisateur** (activeTab), en
-  **lecture seule** (`window.getSelection()`), qui ne modifie jamais la page.
+  Send to Orca ne lit que titre, URL et (si demandé) la sélection. Les lectures de page qui
+  nécessitent une injection — **sélection** (Send to Orca) et **DOM vivant** (scan de secrets) —
+  passent par `chrome.scripting.executeScript` **déclenché par l'utilisateur** (activeTab), en
+  **lecture seule** (`getSelection()`, `outerHTML`), sans jamais modifier la page.
+- **Secrets jamais en clair** : les valeurs détectées sont masquées (préfixe + longueur) ; rien
+  n'est loggé ni renvoyé en entier.
 - **Pas de `externally_connectable`** : aucune page web ne peut messager l'extension.
 - **CORS strict** `chrome-extension://`, serveur **127.0.0.1 uniquement**, anti DNS-rebinding,
-  CSP MV3 par défaut.
-- **Moindre privilège** : `tabCapture`, `offscreen`, `activeTab`, `storage`, `cookies` (Inspect),
-  `scripting` (sélection read-only) ; host-permissions limitées à `http://127.0.0.1:*/*`.
+  CSP MV3 par défaut. La commande `orca` est construite en **liste d'arguments** (jamais via un
+  shell), `bot`/`env` validés contre une charte stricte.
+- **Moindre privilège, aucune nouvelle permission** depuis la v1 : `tabCapture`, `offscreen`,
+  `activeTab`, `storage`, `cookies` (Inspect), `scripting` (sélection + DOM vivant, read-only) ;
+  host-permissions limitées à `http://127.0.0.1:*/*`.
 - Tout contenu de page est traité comme **donnée**, jamais comme instruction.
 
 ## Modèle
@@ -177,6 +215,7 @@ Le modèle est chargé paresseusement et **déchargé après inactivité** (`COU
 | `COURS_IDLE_UNLOAD` | `300` | Décharge le modèle après N s (`0` = jamais) |
 | `COURS_VULKAN` | auto | `1` force GPU, `0` force CPU |
 | `PERCH_ORCA_BIN` | auto | Chemin de la CLI `orca` pour Send to Orca (sinon `which orca` puis emplacements connus) |
+| `PERCH_RECIPIENTS` | `~/.local/share/cours-transcribe/perch-recipients.json` | Fichier de config des destinataires Orca |
 
 ## API
 
@@ -188,10 +227,18 @@ Le modèle est chargé paresseusement et **déchargé après inactivité** (`COU
 - **Transcribe (batch)** : `POST /transcribe?course=&prompt=` (corps = WebM/Opus) → `202 {job_id}`
 - `GET /jobs/{id}` → `queued|running|done|error`, `progress`, `transcript`, `md_path`, `markdown`
 - `GET /outputs`, `GET /outputs/{fichier}[/view]`, `DELETE /outputs/{fichier}`
-- **Inspect** : `GET /inspect?url=<url>` → `{scheme, final_url, status, headers, mixed_content, error}`
-- **Send to Orca** : `POST /orca/send` (JSON `{recipient, title, url, selection}`) → `{ok, detail}`
+- **Inspect** :
+  - `GET /inspect?url=<url>` → `{scheme, final_url, status, headers, mixed_content, error}`
+  - `GET /inspect/secrets?url=<url>` → `{findings[], count, sources_scanned, truncated, error}`
+    (findings : `{type, severity, source, line, masked, length}`)
+  - `POST /inspect/secrets/scan` (JSON `{sources:[{label, text}]}`) → mêmes findings (scan du DOM vivant)
+- **Send to Orca** :
+  - `GET /orca/recipients` → `{recipients:[{id, label, bot, env, type}]}`
+  - `PUT /orca/recipients` (JSON `{recipients:[…]}`) → liste validée et persistée
+  - `POST /orca/send` (JSON `{recipient:<id>, title, url, selection}`) → `{ok, detail}`
 
 Seules les origines `chrome-extension://` sont acceptées (CORS strict) ; écoute 127.0.0.1 uniquement.
+Les valeurs de secrets ne sortent **jamais** en clair (uniquement masquées).
 
 ## Tests
 
@@ -201,8 +248,9 @@ cd server && python3 -m unittest discover -s tests -t .   # (nécessite numpy, p
 for f in extension/*.js; do node --check "$f"; done
 ```
 
-Les tests couvrent le serveur (transcribe, streaming, outputs), **Inspect** (`test_inspect.py`) et
-**Send to Orca** mocké (`test_orca.py`).
+Les tests couvrent le serveur (transcribe, streaming, outputs), **Inspect** en-têtes
+(`test_inspect.py`), le **scan de secrets** (`test_secrets.py`) et **Send to Orca** + config des
+destinataires mockés (`test_orca.py`).
 
 ## Mise à jour
 

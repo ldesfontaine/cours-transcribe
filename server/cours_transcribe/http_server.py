@@ -7,17 +7,21 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from .config import MODEL_LABEL
 from .engine import vulkan_built
-from .orca_send import send_to_orca
+from .orca_send import RecipientStore, send_to_orca
 from .outputs import InvalidFilename, list_outputs, resolve_output
 from .posture import fetch_posture
+from .secrets_scan import fetch_and_scan, scan_sources
 from .viewer import render_page
 
 EXTENSION_ORIGIN_PREFIX = "chrome-extension://"
 CHUNK = 1024 * 1024
-MAX_JSON_BYTES = 64 * 1024  # corps JSON (Send to Orca) : petit et borné
+MAX_JSON_BYTES = 64 * 1024        # corps JSON courts (Send to Orca, config destinataires)
+MAX_SCAN_BYTES = 12 * 1024 * 1024  # corps du scan DOM vivant (HTML rendu, plus volumineux)
 
 
-def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None):
+def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None, recipient_store=None):
+    recipients = recipient_store or RecipientStore(getattr(settings, "recipients_path", None))
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "cours-transcribe"
 
@@ -90,7 +94,7 @@ def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None):
                 return
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", ""))
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -115,6 +119,10 @@ def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None):
                 return self._serve_output(path[len("/outputs/"):])
             if path == "/inspect":
                 return self._inspect(parse_qs(urlparse(self.path).query))
+            if path == "/inspect/secrets":
+                return self._inspect_secrets(parse_qs(urlparse(self.path).query))
+            if path == "/orca/recipients":
+                return self._send_json(200, {"recipients": recipients.list()})
             if path.startswith("/jobs/"):
                 job_id = path[len("/jobs/"):]
                 job = jobs.get(job_id) or (streams.get(job_id) if streams else None)
@@ -151,24 +159,49 @@ def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None):
                 return self._stream_stop(query)
             if url.path == "/orca/send":
                 return self._orca_send()
+            if url.path == "/inspect/secrets/scan":
+                return self._inspect_secrets_scan()
             self._send_json(404, {"error": "route inconnue"})
 
-        # -- Inspect (posture sécurité, read-only) --------------------
+        def do_PUT(self):
+            if not self._guard():
+                return
+            if urlparse(self.path).path == "/orca/recipients":
+                return self._put_recipients()
+            self._send_json(404, {"error": "route inconnue"})
+
+        # -- Inspect (posture sécurité + scan de secrets, read-only) --
         def _inspect(self, query):
             target = query.get("url", [""])[0]
             if not target:
                 return self._send_json(400, {"error": "paramètre url requis"})
             self._send_json(200, fetch_posture(target))
 
-        # -- Send to Orca ---------------------------------------------
-        def _read_json(self):
+        def _inspect_secrets(self, query):
+            target = query.get("url", [""])[0]
+            if not target:
+                return self._send_json(400, {"error": "paramètre url requis"})
+            self._send_json(200, fetch_and_scan(target))
+
+        def _inspect_secrets_scan(self):
+            # Scan de sources déjà collectées (DOM vivant lu par l'extension) : corps plus large.
+            payload = self._read_json(MAX_SCAN_BYTES)
+            if payload is None:
+                return
+            sources = payload.get("sources") if isinstance(payload, dict) else None
+            if not isinstance(sources, list):
+                return self._send_json(400, {"error": "champ sources (liste) attendu"})
+            self._send_json(200, scan_sources(sources))
+
+        # -- Send to Orca + config des destinataires ------------------
+        def _read_json(self, max_bytes=MAX_JSON_BYTES):
             """Corps JSON borné, ou None (réponse d'erreur déjà envoyée)."""
             try:
                 length = int(self.headers.get("Content-Length", ""))
             except ValueError:
                 self._send_json(411, {"error": "Content-Length requis"})
                 return None
-            if length <= 0 or length > MAX_JSON_BYTES:
+            if length <= 0 or length > max_bytes:
                 self._send_json(400, {"error": "corps JSON invalide"})
                 return None
             try:
@@ -183,8 +216,25 @@ def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None):
                 return
             if not isinstance(payload, dict):
                 return self._send_json(400, {"error": "objet JSON attendu"})
-            result = send_to_orca(payload, runner=orca_runner) if orca_runner else send_to_orca(payload)
+            recipient = recipients.get(str(payload.get("recipient") or ""))
+            if recipient is None:
+                return self._send_json(200, {"ok": False, "detail": "destinataire inconnu (config désynchronisée ?)"})
+            result = (send_to_orca(recipient, payload, runner=orca_runner)
+                      if orca_runner else send_to_orca(recipient, payload))
             self._send_json(200, result)
+
+        def _put_recipients(self):
+            payload = self._read_json()
+            if payload is None:
+                return
+            items = payload.get("recipients") if isinstance(payload, dict) else None
+            if not isinstance(items, list):
+                return self._send_json(400, {"error": "champ recipients (liste) attendu"})
+            try:
+                cleaned = recipients.replace(items)
+            except ValueError as exc:
+                return self._send_json(400, {"error": str(exc)})
+            self._send_json(200, {"recipients": cleaned})
 
         def _read_length(self):
             """Longueur du corps validée, ou None (la réponse d'erreur est déjà envoyée)."""
@@ -264,7 +314,9 @@ def make_handler(jobs, settings, streams=None, engine=None, orca_runner=None):
     return Handler
 
 
-def create_server(jobs, settings, streams=None, engine=None, orca_runner=None) -> ThreadingHTTPServer:
+def create_server(jobs, settings, streams=None, engine=None, orca_runner=None,
+                  recipient_store=None) -> ThreadingHTTPServer:
     return ThreadingHTTPServer(
-        (settings.host, settings.port), make_handler(jobs, settings, streams, engine, orca_runner)
+        (settings.host, settings.port),
+        make_handler(jobs, settings, streams, engine, orca_runner, recipient_store),
     )

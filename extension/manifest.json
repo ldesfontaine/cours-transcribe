@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Perch",
-  "version": "3.0.0",
-  "description": "Perch — un copilote de navigateur calme et soigné : transcription live, inspection sécurité de la page, boîte à outils DevSecOps locale, et envoi de contexte vers Orca. 100% local.",
+  "version": "3.1.0",
+  "description": "Perch — un copilote de navigateur calme et soigné : transcription live, inspection sécurité de la page (en-têtes, cookies, scan de secrets), boîte à outils DevSecOps locale, et envoi de contexte vers Orca. 100% local.",
   "minimum_chrome_version": "116",
   "permissions": ["tabCapture", "offscreen", "activeTab", "storage", "cookies", "scripting"],
   "host_permissions": ["http://127.0.0.1:*/*"],

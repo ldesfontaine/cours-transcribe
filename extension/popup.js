@@ -368,73 +368,209 @@ async function runInspect() {
   $("inspect-results").hidden = false;
   $("inspect-results").dataset.loaded = "1";
   if (!report.error) $("inspect-status").textContent = "";
+
+  loadServerSecrets(tab.url); // scan de secrets côté serveur (HTML + scripts liés)
 }
 
-// ======================================================================
-//  Module Toolbox (100% local, hors-ligne)
-// ======================================================================
-let tool = "base64";
-let dir = "encode";
+// -- Scan de secrets ---------------------------------------------------
+const SEV_LABEL = { high: "Critique", medium: "Moyen", low: "Faible" };
 
+function renderSecrets(result, label) {
+  const list = $("secrets-list");
+  list.replaceChildren();
+  const findings = result.findings || [];
+  $("secrets-count").textContent = `(${findings.length})`;
+  $("secrets-card").classList.toggle("has-secrets", findings.length > 0);
+  if (!findings.length) {
+    list.append(chkRow(label ? `${label} : aucun secret évident` : "Aucun secret évident", "pass", ""));
+    return;
+  }
+  for (const f of findings.slice(0, 80)) {
+    const li = document.createElement("li");
+    li.className = "secret-item";
+    const top = document.createElement("div");
+    top.className = "secret-top";
+    const sev = document.createElement("span");
+    sev.className = `sev ${f.severity}`;
+    sev.textContent = SEV_LABEL[f.severity] || f.severity;
+    const type = document.createElement("span");
+    type.className = "secret-type";
+    type.textContent = f.type;
+    top.append(sev, type);
+    const val = document.createElement("div");
+    val.className = "secret-val";
+    val.textContent = f.masked; // valeur masquée (préfixe + longueur), jamais le secret entier
+    const src = document.createElement("div");
+    src.className = "secret-src";
+    src.textContent = `${f.source} · ligne ${f.line}`;
+    li.append(top, val, src);
+    list.append(li);
+  }
+  if (result.truncated) list.append(chkRow("Liste tronquée (trop de résultats)", "info", ""));
+}
+
+async function loadServerSecrets(url) {
+  $("secrets-status").textContent = "Scan du source (serveur)…";
+  try {
+    const result = await api(`/inspect/secrets?url=${encodeURIComponent(url)}`);
+    renderSecrets(result);
+    $("secrets-status").textContent = result.error
+      ? `Scan partiel : ${result.error}`
+      : `${result.sources_scanned} source(s) scannée(s).`;
+  } catch (err) {
+    $("secrets-status").textContent = `Serveur injoignable (${err.message}).`;
+  }
+}
+
+$("secrets-live").onclick = () =>
+  run(async () => {
+    const tab = await activeTab();
+    if (!tab?.id || !/^https?:\/\//.test(tab.url || "")) {
+      $("secrets-status").textContent = "Onglet non analysable (page interne).";
+      return;
+    }
+    $("secrets-status").textContent = "Lecture du DOM vivant…";
+    let sources;
+    try {
+      // Lecture seule, sur clic utilisateur (activeTab + scripting) : capte les secrets injectés
+      // à l'exécution, invisibles dans le HTML brut. Ne modifie jamais la page.
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => [{ label: "DOM vivant (rendu)", text: document.documentElement.outerHTML.slice(0, 4000000) }],
+      });
+      sources = res?.result || [];
+    } catch (e) {
+      $("secrets-status").textContent = `Lecture refusée : ${e.message}`;
+      return;
+    }
+    try {
+      const result = await api("/inspect/secrets/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sources }),
+      });
+      renderSecrets(result, "DOM vivant");
+      $("secrets-status").textContent = `DOM vivant scanné (${result.count} secret(s)).`;
+    } catch (err) {
+      $("secrets-status").textContent = `Serveur injoignable (${err.message}).`;
+    }
+  });
+
+// ======================================================================
+//  Module Toolbox (100% local, hors-ligne) — registre extensible
+// ======================================================================
+const te = new TextEncoder();
+const tdc = new TextDecoder();
 const b64 = {
-  encode: (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t))),
-  decode: (t) => new TextDecoder().decode(Uint8Array.from(atob(t.trim()), (c) => c.charCodeAt(0))),
+  encode: (t) => btoa(String.fromCharCode(...te.encode(t))),
+  decode: (t) => tdc.decode(Uint8Array.from(atob(t.trim()), (c) => c.charCodeAt(0))),
 };
 const b64url = (t) => {
   let s = t.replace(/-/g, "+").replace(/_/g, "/");
   while (s.length % 4) s += "=";
-  return new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
+  return tdc.decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
 };
-
-async function sha256hex(t) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
+async function shaHex(algo, t) {
+  const buf = await crypto.subtle.digest(algo, te.encode(t));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-
 function decodeJwt(t) {
   const parts = t.trim().split(".");
   if (parts.length < 2) throw new Error("JWT invalide (attendu header.payload.signature)");
   const pretty = (seg) => JSON.stringify(JSON.parse(b64url(seg)), null, 2);
   return `// header\n${pretty(parts[0])}\n\n// payload\n${pretty(parts[1])}\n\n// signature (non vérifiée)\n${parts[2] ?? ""}`;
 }
+function decodeEntities(t) {
+  // Décodage d'entités HTML sans parsing de balises : le contenu d'un <textarea> est du texte brut.
+  const el = document.createElement("textarea");
+  el.innerHTML = t;
+  return el.value;
+}
+function timestampTool(t, mode) {
+  const s = t.trim();
+  if (mode === "to-date") {
+    if (!/^-?\d+$/.test(s)) throw new Error("epoch numérique attendu (s ou ms)");
+    const n = Number(s) * (s.replace("-", "").length <= 11 ? 1000 : 1);
+    return `${new Date(n).toISOString()}  ·  ${new Date(n).toLocaleString("fr-FR")}`;
+  }
+  const ms = Date.parse(s);
+  if (Number.isNaN(ms)) throw new Error("date invalide (essayez ISO 8601)");
+  return `${Math.floor(ms / 1000)} (s)  ·  ${ms} (ms)`;
+}
 
-const NO_DIR = new Set(["jwt", "sha256", "uuid"]);
-const NO_INPUT = new Set(["uuid"]);
+// Ajouter un outil = ajouter une entrée ici. { id, label, input?, noInput?, modes?, run, runLabel? }
+const TOOLS = [
+  { id: "base64", label: "Base64", input: "Texte / Base64",
+    modes: [["encode", "Encoder"], ["decode", "Décoder"]],
+    run: (t, m) => (m === "encode" ? b64.encode(t) : b64.decode(t)) },
+  { id: "url", label: "URL", input: "Texte / URL",
+    modes: [["encode", "Encoder"], ["decode", "Décoder"]],
+    run: (t, m) => (m === "encode" ? encodeURIComponent(t) : decodeURIComponent(t)) },
+  { id: "jwt", label: "JWT", input: "Jeton JWT", runLabel: "Décoder", run: (t) => decodeJwt(t) },
+  { id: "hash", label: "Hash", input: "Texte à hacher", runLabel: "Calculer",
+    modes: [["SHA-256", "SHA-256"], ["SHA-1", "SHA-1"]], run: (t, m) => shaHex(m, t) },
+  { id: "uuid", label: "UUID", noInput: true, runLabel: "Générer un UUID", run: () => crypto.randomUUID() },
+  { id: "timestamp", label: "Timestamp", input: "Epoch (s/ms) ou date ISO", runLabel: "Convertir",
+    modes: [["to-date", "→ Date"], ["to-epoch", "→ Epoch"]], run: timestampTool },
+  { id: "json", label: "JSON", input: "JSON", runLabel: "Formater",
+    modes: [["pretty", "Indenter"], ["min", "Minifier"]],
+    run: (t, m) => { const o = JSON.parse(t); return m === "pretty" ? JSON.stringify(o, null, 2) : JSON.stringify(o); } },
+  { id: "unescape", label: "Décoder HTML/URL", input: "Texte encodé (HTML/URL)", runLabel: "Décoder",
+    run: (t) => { let s = t; try { s = decodeURIComponent(s); } catch { /* laisse tel quel */ } return decodeEntities(s); } },
+];
+
+let toolId = "base64";
+let mode = "encode";
+const toolDef = () => TOOLS.find((t) => t.id === toolId);
+const runLabel = () => {
+  const def = toolDef();
+  return def.runLabel || (mode === "encode" ? "Encoder" : mode === "decode" ? "Décoder" : "Exécuter");
+};
+
+function buildToolbox() {
+  $("tool-pick").replaceChildren(...TOOLS.map((t) => {
+    const b = document.createElement("button");
+    b.className = "seg"; b.dataset.tool = t.id; b.textContent = t.label;
+    b.onclick = () => { toolId = t.id; mode = t.modes?.[0]?.[0] || ""; refreshToolUI(); };
+    return b;
+  }));
+  refreshToolUI();
+}
 
 function refreshToolUI() {
-  for (const seg of $("tool-pick").children) seg.setAttribute("aria-selected", String(seg.dataset.tool === tool));
-  for (const seg of $("tool-dir").children) seg.setAttribute("aria-selected", String(seg.dataset.dir === dir));
-  $("tool-dir").hidden = NO_DIR.has(tool);
-  $("tool-input-wrap").hidden = NO_INPUT.has(tool);
-  const labels = { base64: "Texte / Base64", url: "Texte / URL", jwt: "Jeton JWT", sha256: "Texte à hacher" };
-  $("tool-input-label").textContent = labels[tool] || "Entrée";
-  const runLabels = { sha256: "Calculer le hash", jwt: "Décoder", uuid: "Générer un UUID" };
-  $("tool-run").textContent = runLabels[tool] || (dir === "encode" ? "Encoder" : "Décoder");
+  const def = toolDef();
+  for (const seg of $("tool-pick").children) seg.setAttribute("aria-selected", String(seg.dataset.tool === toolId));
+  const dir = $("tool-dir");
+  if (def.modes) {
+    dir.hidden = false;
+    dir.replaceChildren(...def.modes.map(([id, label]) => {
+      const b = document.createElement("button");
+      b.className = "seg"; b.dataset.dir = id; b.textContent = label;
+      b.setAttribute("aria-selected", String(id === mode));
+      b.onclick = () => {
+        mode = id;
+        for (const s of dir.children) s.setAttribute("aria-selected", String(s.dataset.dir === mode));
+        $("tool-run").textContent = runLabel();
+      };
+      return b;
+    }));
+  } else {
+    dir.hidden = true;
+    dir.replaceChildren();
+  }
+  $("tool-input-wrap").hidden = !!def.noInput;
+  $("tool-input-label").textContent = def.input || "Entrée";
+  $("tool-run").textContent = runLabel();
   $("tool-status").textContent = "";
 }
 
-for (const seg of $("tool-pick").children) {
-  seg.onclick = () => { tool = seg.dataset.tool; refreshToolUI(); };
-}
-for (const seg of $("tool-dir").children) {
-  seg.onclick = () => { dir = seg.dataset.dir; refreshToolUI(); };
-}
-
-// Erreurs routées vers la ligne de statut propre à la boîte à outils.
 const toolRun = (fn) => fn().catch((e) => ($("tool-status").textContent = `Erreur : ${e.message}`));
 $("tool-run").onclick = () =>
   toolRun(async () => {
-    const input = $("tool-input").value;
-    let out = "";
-    if (tool === "uuid") out = crypto.randomUUID();
-    else if (tool === "base64") out = dir === "encode" ? b64.encode(input) : b64.decode(input);
-    else if (tool === "url") out = dir === "encode" ? encodeURIComponent(input) : decodeURIComponent(input);
-    else if (tool === "jwt") out = decodeJwt(input);
-    else if (tool === "sha256") out = await sha256hex(input);
-    $("tool-output").value = out;
+    const out = await toolDef().run($("tool-input").value, mode);
+    $("tool-output").value = out == null ? "" : String(out);
     $("tool-status").textContent = "OK.";
   });
-
 $("tool-copy").onclick = () =>
   toolRun(async () => {
     await navigator.clipboard.writeText($("tool-output").value);
@@ -459,6 +595,72 @@ async function getSelection(tabId) {
 
 let orcaCtx = { title: "", url: "", selection: "" };
 
+// Destinataires configurables : chrome.storage (source de l'UI) + serveur (liste blanche d'envoi).
+const DEFAULT_RECIPIENTS = [
+  { id: "bot-laptop", label: "Bot-Laptop", bot: "Bot-Laptop", env: "", type: "handoff" },
+  { id: "bot-ecole", label: "Bot-Ecole", bot: "Bot-Ecole", env: "Orca-", type: "handoff" },
+  { id: "raph", label: "Raph", bot: "Raph", env: "Orca-", type: "handoff" },
+];
+
+async function loadRecipients() {
+  const { orcaRecipients } = await chrome.storage.local.get("orcaRecipients");
+  return Array.isArray(orcaRecipients) && orcaRecipients.length
+    ? orcaRecipients.map((r) => ({ ...r }))
+    : DEFAULT_RECIPIENTS.map((r) => ({ ...r }));
+}
+
+async function saveRecipients(list) {
+  await chrome.storage.local.set({ orcaRecipients: list });
+  // Sync vers le serveur : c'est SA liste blanche (validée) qui sera utilisée à l'envoi.
+  const res = await api("/orca/recipients", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recipients: list }),
+  });
+  const saved = res.recipients || list;
+  await chrome.storage.local.set({ orcaRecipients: saved });
+  return saved;
+}
+
+function sendToRecipient(r, btn) {
+  run(async () => {
+    $("orca-status").textContent = `Envoi à ${r.label}…`;
+    btn.classList.add("sending");
+    try {
+      const res = await api("/orca/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recipient: r.id, ...orcaCtx }),
+      });
+      $("orca-status").textContent = res.ok ? `Envoyé à ${r.label}.` : `Échec : ${res.detail || "inconnu"}`;
+    } catch (err) {
+      $("orca-status").textContent = `Échec : ${err.message}`;
+    } finally {
+      btn.classList.remove("sending");
+    }
+  });
+}
+
+async function renderRecipients() {
+  const list = await loadRecipients();
+  const box = $("orca-recipients");
+  box.replaceChildren();
+  if (!list.length) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = "Aucun destinataire. Ajoutes-en via « Gérer les destinataires ».";
+    box.append(p);
+    return;
+  }
+  for (const r of list) {
+    const b = document.createElement("button");
+    b.className = "btn recipient";
+    b.textContent = r.env ? `${r.label} · ${r.env}` : r.label;
+    b.onclick = () => sendToRecipient(r, b);
+    box.append(b);
+  }
+}
+
 onEnter.orca = () =>
   run(async () => {
     const tab = await activeTab();
@@ -468,28 +670,88 @@ onEnter.orca = () =>
     $("orca-url").textContent = orcaCtx.url || "—";
     $("orca-sel").hidden = !orcaCtx.selection;
     $("orca-sel").textContent = orcaCtx.selection ? `« ${orcaCtx.selection.slice(0, 400)} »` : "";
+    await renderRecipients();
   });
 
-for (const btn of document.querySelectorAll(".recipient")) {
-  btn.onclick = () =>
-    run(async () => {
-      const recipient = btn.dataset.recipient;
-      $("orca-status").textContent = `Envoi à ${recipient}…`;
-      btn.classList.add("sending");
-      try {
-        const res = await api("/orca/send", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ recipient, ...orcaCtx }),
-        });
-        $("orca-status").textContent = res.ok ? `Envoyé à ${recipient}.` : `Échec : ${res.detail || "inconnu"}`;
-      } catch (err) {
-        $("orca-status").textContent = `Échec : ${err.message}`;
-      } finally {
-        btn.classList.remove("sending");
-      }
-    });
+$("orca-manage").onclick = () => show("orca-recipients");
+$("open-orca-recipients").onclick = () => show("orca-recipients");
+
+// -- Éditeur de destinataires (détail) --------------------------------
+const RECIP_TYPES = [["handoff", "Handoff"], ["question", "Question"], ["status", "Status"]];
+let editorRows = [];
+
+function renderEditor() {
+  const box = $("recip-editor");
+  box.replaceChildren();
+  editorRows.forEach((r, i) => {
+    const card = document.createElement("div");
+    card.className = "card recip-card";
+    const field = (label, key, ph) => {
+      const l = document.createElement("label");
+      l.className = "field";
+      l.textContent = label;
+      const inp = document.createElement("input");
+      inp.value = r[key] || "";
+      inp.placeholder = ph || "";
+      inp.oninput = () => { r[key] = inp.value; };
+      l.append(inp);
+      return l;
+    };
+    card.append(
+      field("Label affiché", "label", "Bot-Laptop"),
+      field("Bot (nom Orca)", "bot", "Bot-Laptop"),
+      field("Serveur / env (optionnel, → --on)", "env", "Orca-Taf"),
+    );
+    const tl = document.createElement("label");
+    tl.className = "field";
+    tl.textContent = "Type";
+    const sel = document.createElement("select");
+    for (const [v, lab] of RECIP_TYPES) {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = lab;
+      if (v === (r.type || "handoff")) o.selected = true;
+      sel.append(o);
+    }
+    sel.onchange = () => { r.type = sel.value; };
+    tl.append(sel);
+    card.append(tl);
+    const del = document.createElement("button");
+    del.className = "btn danger";
+    del.textContent = "Supprimer";
+    del.onclick = () => { editorRows.splice(i, 1); renderEditor(); };
+    card.append(del);
+    box.append(card);
+  });
 }
+
+onEnter["orca-recipients"] = async () => {
+  editorRows = await loadRecipients();
+  renderEditor();
+  $("recip-status").textContent = "";
+};
+
+$("recip-add").onclick = () => {
+  editorRows.push({ label: "", bot: "", env: "", type: "handoff" });
+  renderEditor();
+};
+
+$("recip-save").onclick = async () => {
+  const clean = editorRows
+    .filter((r) => (r.bot || "").trim())
+    .map((r) => ({ label: (r.label || r.bot).trim(), bot: r.bot.trim(), env: (r.env || "").trim(), type: r.type || "handoff" }));
+  $("recip-status").textContent = "Enregistrement…";
+  try {
+    const saved = await saveRecipients(clean);
+    editorRows = saved.map((r) => ({ ...r }));
+    renderEditor();
+    await renderRecipients();
+    $("recip-status").textContent = `Enregistré (${saved.length} destinataire(s)).`;
+  } catch (err) {
+    await chrome.storage.local.set({ orcaRecipients: clean }); // au moins en local
+    await renderRecipients();
+    $("recip-status").textContent = `Enregistré en local ; serveur : ${err.message}`;
+  }
+};
 
 // ======================================================================
 //  Init
@@ -503,9 +765,11 @@ chrome.storage.onChanged.addListener((changes) => changes.state && render(change
     $("course").value = settings.course ?? "";
     $("port").value = settings.port ?? 8765;
   }
-  refreshToolUI();
+  buildToolbox();
   render(state ?? { phase: "idle" });
   checkHealth();
+  // Sync best-effort de la liste blanche des destinataires vers le serveur (ignore si injoignable).
+  loadRecipients().then((l) => saveRecipients(l)).catch(() => {});
   $("port").onchange = () => {
     chrome.storage.local.set({ settings: { course: $("course").value, port: $("port").value } });
     checkHealth();

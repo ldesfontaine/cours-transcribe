@@ -81,6 +81,12 @@
           <h3 class="card-title">Cookies <span id="cookie-count" class="pill-muted"></span></h3>
           <ul id="inspect-cookies" class="cookie-list"></ul>
         </div>
+        <div class="card" id="secrets-card">
+          <h3 class="card-title">Scan de secrets <span id="secrets-count" class="pill-muted"></span></h3>
+          <ul id="secrets-list" class="secret-list"></ul>
+          <button id="secrets-live" class="btn ghost">Scanner aussi le DOM vivant</button>
+          <p id="secrets-status" class="status"></p>
+        </div>
       </div>
     </section>
 
@@ -93,18 +99,8 @@
             <p class="hero-sub">Utilitaires DevSecOps, 100% hors-ligne.</p>
           </div>
         </div>
-        <div class="segmented" id="tool-pick" role="tablist">
-          <button class="seg" data-tool="base64" aria-selected="true">Base64</button>
-          <button class="seg" data-tool="url">URL</button>
-          <button class="seg" data-tool="jwt">JWT</button>
-          <button class="seg" data-tool="sha256">SHA-256</button>
-          <button class="seg" data-tool="uuid">UUID</button>
-        </div>
-
-        <div id="tool-dir" class="segmented small" role="tablist">
-          <button class="seg" data-dir="encode" aria-selected="true">Encoder</button>
-          <button class="seg" data-dir="decode">Décoder</button>
-        </div>
+        <div class="segmented wrap" id="tool-pick" role="tablist"></div>
+        <div id="tool-dir" class="segmented small" role="tablist"></div>
 
         <label class="field" id="tool-input-wrap">
           <span id="tool-input-label">Entrée</span>
@@ -134,12 +130,12 @@
           <div class="ctx-url" id="orca-url">—</div>
           <div class="ctx-sel" id="orca-sel" hidden></div>
         </div>
-        <div class="recipients">
-          <button class="btn recipient" data-recipient="Bot-Laptop">Bot-Laptop</button>
-          <button class="btn recipient" data-recipient="Bot-Ecole">Bot-Ecole</button>
-          <button class="btn recipient" data-recipient="Raph">Raph</button>
-        </div>
+        <div class="recipients" id="orca-recipients"></div>
         <p id="orca-status" class="status"></p>
+        <button id="orca-manage" class="row-link compact">
+          <span>Gérer les destinataires</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
       </div>
     </section>
 
@@ -169,6 +165,10 @@
           <button class="seg" data-theme="dark">Sombre</button>
         </div>
       </div>
+      <button id="open-orca-recipients" class="row-link">
+        <span>Destinataires Orca</span>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
       <div class="card">
         <label class="field">Port du serveur local
           <input id="port" type="number" min="1" max="65535" value="8765">
@@ -176,6 +176,22 @@
         <p class="hint">Serveur local de transcription (127.0.0.1). Perch n'envoie rien à l'extérieur.</p>
       </div>
       <p class="about">Perch · copilote de navigateur · 100% local</p>
+    </section>
+
+    <!-- ============== DESTINATAIRES ORCA (detail) ============== -->
+    <section class="view detail" data-view="orca-recipients" hidden>
+      <button class="back" data-back="settings">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        Réglages
+      </button>
+      <h2 class="detail-title">Destinataires Orca</h2>
+      <p class="hint">Chaque destinataire cible un bot Orca. Pour l'Orca du travail (autre instance),
+        ajoute un destinataire avec le nom d'environnement dans « Serveur / env » (passé à
+        <code>--on</code>). Laisse vide pour l'Orca local.</p>
+      <div id="recip-editor"></div>
+      <button id="recip-add" class="btn ghost">+ Ajouter un destinataire</button>
+      <button id="recip-save" class="btn primary">Enregistrer</button>
+      <p id="recip-status" class="status"></p>
     </section>
   </main>
 
