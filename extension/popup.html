@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1>Cours Transcribe</h1>
+    <span id="health" class="dot" title="Serveur local"></span>
+  </header>
+
+  <section id="settings">
+    <label>Cours (optionnel)
+      <input id="course" type="text" placeholder="iaas-s4" autocomplete="off">
+    </label>
+    <div class="row">
+      <label>Modèle
+        <select id="model"><option value="parakeet-tdt-0.6b-v3">Parakeet v3 (défaut)</option><option value="small">whisper small</option><option value="medium">whisper medium</option><option value="large-v3-turbo">whisper large-v3-turbo</option></select>
+      </label>
+      <label>Port
+        <input id="port" type="number" min="1" max="65535" value="8765">
+      </label>
+    </div>
+  </section>
+
+  <div id="timer" hidden>00:00:00</div>
+  <button id="start" class="primary">Start</button>
+  <button id="stop" class="danger" hidden>Stop</button>
+
+  <p id="status"></p>
+  <progress id="progress" max="1" value="0" hidden></progress>
+  <div id="result" hidden>
+    <code id="path"></code>
+    <button id="copy">Copier le Markdown</button>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

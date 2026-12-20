@@ -1,0 +1,14 @@
+[Unit]
+Description=Serveur local de transcription de cours (faster-whisper)
+After=default.target
+
+[Service]
+Environment=PYTHONPATH=%h/.local/share/cours-transcribe/app
+Environment=WHISPER_THREADS=6
+ExecStart=%h/.local/share/cours-transcribe/venv/bin/python -m cours_transcribe
+Restart=always
+RestartSec=3
+Nice=10
+
+[Install]
+WantedBy=default.target
